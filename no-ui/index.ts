@@ -1,5 +1,5 @@
 /**
- * opencode-vault â€” servidor del plugin (entrypoint index.ts).
+ * opencode-vault — servidor del plugin (entrypoint index.ts).
  *
  * Registra la superficie completa del plugin:
  *  - hook de shell (antes de crear el comando): sustituye
@@ -406,7 +406,7 @@ export default Plugin.define({
       // cliente (la TUI de terminal tiene su propio comando en tui.tsx, pero
       // la app de escritorio llega aqui). Este hook corre ANTES de la
       // admision y sus edits son el input canonico persistido (contrato Q3),
-      // asi que el texto del comando â€”y el valor que lleveâ€” jamas entra en la
+      // asi que el texto del comando —y el valor que lleve— jamas entra en la
       // sesion ni llega al modelo.
       const prompt = (event as { prompt?: { text?: unknown } }).prompt;
       if (prompt !== undefined && typeof prompt.text === "string") {
@@ -586,7 +586,7 @@ export default Plugin.define({
     // Comando del servidor /vault: via fiable en cualquier cliente (el hook
     // de sesion de prompt no corre en todos los envios de los clientes). Su
     // ejecutor decide que llega al modelo: en vez de reenviar el texto
-    // tecleado â€”que puede llevar un valorâ€” publica un notice sin valores.
+    // tecleado —que puede llevar un valor— publica un notice sin valores.
     await ctx.command.transform((editor) => {
       editor.add({
         name: "vault",

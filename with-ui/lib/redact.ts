@@ -1,5 +1,5 @@
 /**
- * opencode-vault â€” resolucion de marcadores y redaccion de secretos.
+ * opencode-vault — resolucion de marcadores y redaccion de secretos.
  *
  * Dos direcciones:
  *  - resolveMarkers: {{vault:nombre}} / {{vault:nombre.campo}} -> valor real,

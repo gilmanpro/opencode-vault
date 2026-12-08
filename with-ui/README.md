@@ -1,11 +1,11 @@
-# opencode-vault â€” variante con UI
+# opencode-vault — variante con UI
 
-BÃ³veda local cifrada para OpenCode. Esta carpeta incluye **todos** los componentes:
+Bóveda local cifrada para OpenCode. Esta carpeta incluye **todos** los componentes:
 
-- `index.ts`, `rpc.ts`, `tui.tsx` â€” plugin de OpenCode (hooks, RPC, `/vault`)
-- `lib/` â€” nÃºcleo: cifrado DPAPI, formato y CRUD, redacciÃ³n, parser, inventario
-- `ui/` â€” **interfaz web local** (`server.ts` + `index.html`)
-- `test/` â€” 99 pruebas con `node --test`
+- `index.ts`, `rpc.ts`, `tui.tsx` — plugin de OpenCode (hooks, RPC, `/vault`)
+- `lib/` — núcleo: cifrado DPAPI, formato y CRUD, redacción, parser, inventario
+- `ui/` — **interfaz web local** (`server.ts` + `index.html`)
+- `test/` — 99 pruebas con `node --test`
 
 ## Instalar
 
@@ -18,7 +18,7 @@ opencode plugin list      # debe listar: opencode.vault  local  <ruta>
 
 No lo declares en `opencode.jsonc`: la carpeta `plugins/` se autodescubre.
 
-## Interfaz grÃ¡fica
+## Interfaz gráfica
 
 ```powershell
 cd "$env:USERPROFILE\.config\opencode"
@@ -29,8 +29,8 @@ node plugins/opencode-vault/ui/server.ts --open
 opencode-vault UI: http://127.0.0.1:<puerto>/?token=<aleatorio>
 ```
 
-Servidor solo en `127.0.0.1`, puerto y token aleatorios por ejecuciÃ³n, token
-obligatorio (401 sin Ã©l), CSP cerrada, sin valores en el HTML ni en los logs.
+Servidor solo en `127.0.0.1`, puerto y token aleatorios por ejecución, token
+obligatorio (401 sin él), CSP cerrada, sin valores en el HTML ni en los logs.
 
 ## Uso
 
@@ -41,7 +41,7 @@ obligatorio (401 sin Ã©l), CSP cerrada, sin valores en el HTML ni en los logs.
 /vault audit 20
 ```
 
-Marcadores: `{{vault:github.value}}` Â· variable: `OPENCODE_VAULT_GITHUB`.
+Marcadores: `{{vault:github.value}}` · variable: `OPENCODE_VAULT_GITHUB`.
 
 ## Pruebas
 

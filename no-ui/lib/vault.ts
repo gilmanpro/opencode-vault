@@ -1,5 +1,5 @@
 /**
- * opencode-vault â€” almacenamiento cifrado, CRUD, auditoria y cache en memoria.
+ * opencode-vault — almacenamiento cifrado, CRUD, auditoria y cache en memoria.
  *
  * El archivo vault.enc contiene la base64 de UN unico blob cifrado cuyo
  * contenido en claro es un VaultFile en JSON UTF-8. Todo lo que entra o sale

@@ -1,5 +1,5 @@
 /**
- * opencode-vault â€” contrato RPC (F1-3).
+ * opencode-vault — contrato RPC (F1-3).
  *
  * Solo declara la forma de los 7 metodos; la implementacion vive en index.ts
  * (fuera de este entregable). Los esquemas son JSON Schema en linea, tal como

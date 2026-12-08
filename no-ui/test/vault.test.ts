@@ -130,7 +130,7 @@ test("rechaza nombres invalidos y acepta el maximo de 64", async () => {
   const dir = newDir("nombres");
   const vault = open(dir);
 
-  const invalidos = ["", "Correo", "-inicio", "a b", "a.b", "a".repeat(65), "acentuado-Ã¡"];
+  const invalidos = ["", "Correo", "-inicio", "a b", "a.b", "a".repeat(65), "acentuado-á"];
   for (const name of invalidos) {
     await rejectsWithCode(vault.set(name, "password", { password: "x-larga" }), "NOMBRE_INVALIDO");
   }

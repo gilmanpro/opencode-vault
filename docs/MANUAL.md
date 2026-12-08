@@ -1,23 +1,23 @@
-# Manual de uso â€” opencode-vault
+# Manual de uso — opencode-vault
 
-> BÃ³veda local cifrada para **OpenCode**. Guardas contraseÃ±as, API keys, tokens,
+> Bóveda local cifrada para **OpenCode**. Guardas contraseñas, API keys, tokens,
 > usuarios, notas y tarjetas, y el modelo **nunca ve el valor**: solo marcadores.
 
-- VersiÃ³n probada: plugin de OpenCode V2 sobre **OpenCode Rune** (cliente de escritorio escrito en Rust).
-- Almacenamiento: **DPAPI de Windows** (Ã¡mbito `CurrentUser`), sin contraseÃ±a maestra.
-- PÃ¡gina del proyecto: https://github.com/gilbertomanc/opencode-vault
+- Versión probada: plugin de OpenCode V2 sobre **OpenCode Rune** (cliente de escritorio escrito en Rust).
+- Almacenamiento: **DPAPI de Windows** (ámbito `CurrentUser`), sin contraseña maestra.
+- Página del proyecto: https://github.com/gilbertomanc/opencode-vault
 
 ---
 
-## 1. InstalaciÃ³n
+## 1. Instalación
 
 ### 1.1 Requisitos
 
 - **OpenCode V2** (probado sobre OpenCode Rune, el cliente nativo en Rust; sin Electron).
-- **Windows** (DPAPI). En otros sistemas el cifrado no estÃ¡ implementado.
+- **Windows** (DPAPI). En otros sistemas el cifrado no está implementado.
 - **Node.js 22+** (probado con Node 26); el plugin se ejecuta con *type stripping* nativo, **sin dependencias ni `npm install`**.
 
-### 1.2 Instalar el plugin (versiÃ³n sin UI)
+### 1.2 Instalar el plugin (versión sin UI)
 
 ```powershell
 # 1. Descarga el repo
@@ -41,15 +41,15 @@ opencode.vault  local    C:\Users\<tu-usuario>\.config\opencode\plugins\opencode
 ```
 
 > No lo declares en `opencode.jsonc`: la carpeta `plugins/` se **autodescubre** y
-> aÃ±adirlo tambiÃ©n lo cargarÃ­a dos veces.
+> añadirlo también lo cargaría dos veces.
 
-### 1.3 Instalar la versiÃ³n con UI
+### 1.3 Instalar la versión con UI
 
 ```powershell
 Copy-Item -Recurse -Force .\with-ui\* $dest
 ```
 
-La UI aÃ±ade un servidor local y no requiere dependencias extra.
+La UI añade un servidor local y no requiere dependencias extra.
 
 ### 1.4 Actualizar y desinstalar
 
@@ -58,10 +58,10 @@ La UI aÃ±ade un servidor local y no requiere dependencias extra.
 cd opencode-vault; git pull
 Copy-Item -Recurse -Force .\with-ui\* "$env:USERPROFILE\.config\opencode\plugins\opencode-vault"
 
-# desinstalar (la bÃ³veda se conserva en ~/.config/opencode/.vault)
+# desinstalar (la bóveda se conserva en ~/.config/opencode/.vault)
 Remove-Item -Recurse -Force "$env:USERPROFILE\.config\opencode\plugins\opencode-vault"
 
-# borrar tambiÃ©n los datos (IRREVERSIBLE)
+# borrar también los datos (IRREVERSIBLE)
 Remove-Item -Recurse -Force "$env:USERPROFILE\.config\opencode\.vault"
 ```
 
@@ -70,7 +70,7 @@ Remove-Item -Recurse -Force "$env:USERPROFILE\.config\opencode\.vault"
 ## 2. Uso diario
 
 Escribe los comandos **como mensaje** en el chat de OpenCode. Se ejecutan en el
-servidor y lo que llega al modelo es solo la nota `[opencode-vault] â€¦`.
+servidor y lo que llega al modelo es solo la nota `[opencode-vault] …`.
 
 ### 2.1 Guardar entradas
 
@@ -83,18 +83,18 @@ servidor y lo que llega al modelo es solo la nota `[opencode-vault] â€¦`.
 /vault set miapp custom puerto=8080 clave=xyz
 ```
 
-Formato: `/vault set <nombre> <tipo> campo=valor â€¦`
+Formato: `/vault set <nombre> <tipo> campo=valor …`
 Atajo para `password`, `api_key`, `token` y `note` (un solo campo):
 `/vault set <nombre> <tipo> <valor>`
 
 ### 2.2 Consultar
 
 ```text
-/vault status          # nÂº de entradas, cifrado, redacciÃ³n y archivo
+/vault status          # nº de entradas, cifrado, redacción y archivo
 /vault list            # nombres, tipos y campos (nunca valores)
 /vault get github      # copia el valor al portapapeles (no lo muestra)
 /vault get visa number # campo concreto
-/vault audit 20        # Ãºltimos 20 accesos, sin valores
+/vault audit 20        # últimos 20 accesos, sin valores
 /vault help            # ayuda
 ```
 
@@ -106,21 +106,21 @@ El agente escribe un marcador; el valor se inyecta justo antes de ejecutar:
 curl -H "Authorization: Bearer {{vault:github.value}}" https://api.example.com
 ```
 
-- `{{vault:nombre}}` â†’ campo por defecto del tipo
-- `{{vault:nombre.campo}}` â†’ campo concreto
-- `$env:OPENCODE_VAULT_<NOMBRE>` â†’ variable inyectada en el comando (recomendado:
-  no aparece en la lÃ­nea de proceso)
+- `{{vault:nombre}}` → campo por defecto del tipo
+- `{{vault:nombre.campo}}` → campo concreto
+- `$env:OPENCODE_VAULT_<NOMBRE>` → variable inyectada en el comando (recomendado:
+  no aparece en la línea de proceso)
 
 ### 2.4 Mantenimiento
 
 ```text
 /vault rm github
-/vault options                 # ver redacciÃ³n
+/vault options                 # ver redacción
 /vault options redaction off   # desactivar
-/vault options min 8           # umbral mÃ­nimo de redacciÃ³n
+/vault options min 8           # umbral mínimo de redacción
 ```
 
-### 2.5 La interfaz grÃ¡fica (solo variante con UI)
+### 2.5 La interfaz gráfica (solo variante con UI)
 
 ```powershell
 cd "$env:USERPROFILE\.config\opencode"
@@ -133,16 +133,16 @@ Imprime una URL con token y abre el navegador:
 opencode-vault UI: http://127.0.0.1:<puerto>/?token=<aleatorio>
 ```
 
-Cada arranque genera puerto y token nuevos: la URL solo vale para esa ejecuciÃ³n.
+Cada arranque genera puerto y token nuevos: la URL solo vale para esa ejecución.
 
-Desde la UI puedes listar, crear, editar, revelar/copiar, borrar, ver la auditorÃ­a
+Desde la UI puedes listar, crear, editar, revelar/copiar, borrar, ver la auditoría
 y cambiar las opciones.
 
 ---
 
-## 3. CÃ³mo sabe el agente quÃ© hay
+## 3. Cómo sabe el agente qué hay
 
-En cada peticiÃ³n el plugin inyecta un bloque de sistema (sin valores):
+En cada petición el plugin inyecta un bloque de sistema (sin valores):
 
 ```text
 Boveda local opencode-vault (valores NO visibles; nunca los pidas ni los escribas):
@@ -151,8 +151,8 @@ Boveda local opencode-vault (valores NO visibles; nunca los pidas ni los escriba
 Uso: {{vault:nombre}} = campo por defecto; {{vault:nombre.campo}} = campo concreto; ...
 ```
 
-AsÃ­ el modelo conoce tus entradas y la sintaxis sin que se lo expliques. Si la
-bÃ³veda estÃ¡ vacÃ­a no se inyecta nada.
+Así el modelo conoce tus entradas y la sintaxis sin que se lo expliques. Si la
+bóveda está vacía no se inyecta nada.
 
 ---
 
@@ -166,31 +166,31 @@ bÃ³veda estÃ¡ vacÃ­a no se inyecta nada.
 | `login` | username, password, url | password |
 | `note` | text | text |
 | `card` | holder, number, cvv, expiry | number |
-| `custom` | los que definas | â€” |
+| `custom` | los que definas | — |
 
-Nombres: `a-z 0-9 _ -`, hasta 64 caracteres, **empezando por letra o dÃ­gito**.
+Nombres: `a-z 0-9 _ -`, hasta 64 caracteres, **empezando por letra o dígito**.
 
 ---
 
 ## 5. Seguridad
 
-**QuÃ© protege**
+**Qué protege**
 
 - Cifrado en reposo con DPAPI (`CurrentUser`) en `~/.config/opencode/.vault/vault.enc`.
-- El valor no viaja al proveedor del modelo ni se persiste en la conversaciÃ³n.
-- RedacciÃ³n automÃ¡tica de las salidas de herramientas y del contexto enviado al modelo.
-- AuditorÃ­a de accesos sin valores; `.vault/` fuera de git (el plugin crea su `.gitignore`).
+- El valor no viaja al proveedor del modelo ni se persiste en la conversación.
+- Redacción automática de las salidas de herramientas y del contexto enviado al modelo.
+- Auditoría de accesos sin valores; `.vault/` fuera de git (el plugin crea su `.gitignore`).
 
-**LÃ­mites que debes conocer**
+**Límites que debes conocer**
 
-- DPAPI es *por usuario*: cualquier proceso que corra como tÃº puede descifrar la bÃ³veda.
+- DPAPI es *por usuario*: cualquier proceso que corra como tú puede descifrar la bóveda.
 - Lo que tecleas **se ve en pantalla** (no hay campo enmascarado); puede quedar en el
   historial de entrada del cliente.
-- La sustituciÃ³n inline expone el valor en la lÃ­nea de comando del proceso hijo y
-  permite inyecciÃ³n si el secreto contiene `&&`, `;`, `$()` o comillas: usa la
+- La sustitución inline expone el valor en la línea de comando del proceso hijo y
+  permite inyección si el secreto contiene `&&`, `;`, `$()` o comillas: usa la
   variable de entorno.
 - No redacta valores de menos de 6 caracteres (CVV, PIN).
-- Usa una sola instancia de OpenCode a la vez sobre la misma bÃ³veda.
+- Usa una sola instancia de OpenCode a la vez sobre la misma bóveda.
 - En la variante con UI: servidor solo en `127.0.0.1`, token aleatorio obligatorio,
   CSP cerrada, sin logs de valores. El token de la URL es equivalente a la llave.
 
@@ -198,15 +198,15 @@ Nombres: `a-z 0-9 _ -`, hasta 64 caracteres, **empezando por letra o dÃ­gito**
 
 ## 6. Problemas frecuentes
 
-| SÃ­ntoma | Causa y soluciÃ³n |
+| Síntoma | Causa y solución |
 |---|---|
-| `/vault` llega al modelo como texto | El plugin no estÃ¡ cargado en ese proceso: `opencode plugin list` y reinicia OpenCode. |
-| `opencode plugin list` no lo lista | Ruta incorrecta: debe existir `â€¦/plugins/opencode-vault/package.json`. |
+| `/vault` llega al modelo como texto | El plugin no está cargado en ese proceso: `opencode plugin list` y reinicia OpenCode. |
+| `opencode plugin list` no lo lista | Ruta incorrecta: debe existir `…/plugins/opencode-vault/package.json`. |
 | `CAMPO_INVALIDO` al resolver un marcador | El campo no existe en ese tipo: `/vault list`. |
-| `BOVEDA_NO_INICIALIZADA` / `ERROR_CIFRADO` | BÃ³veda ilegible o corrupta: restaura una copia de `vault.enc`. |
+| `BOVEDA_NO_INICIALIZADA` / `ERROR_CIFRADO` | Bóveda ilegible o corrupta: restaura una copia de `vault.enc`. |
 | El comando aborta con referencia no resuelta | Es intencionado: nunca se ejecuta un marcador literal. |
-| UI responde 401 | Token de la URL incompleto: cÃ³piala entera del arranque. |
-| Escritura perdida | Dos instancias abiertas sobre la misma bÃ³veda. |
+| UI responde 401 | Token de la URL incompleto: cópiala entera del arranque. |
+| Escritura perdida | Dos instancias abiertas sobre la misma bóveda. |
 
 ---
 
@@ -214,20 +214,20 @@ Nombres: `a-z 0-9 _ -`, hasta 64 caracteres, **empezando por letra o dÃ­gito**
 
 ```text
 opencode-vault/
-â”œâ”€â”€ no-ui/            # variante solo comandos
-â””â”€â”€ with-ui/          # + interfaz web local (ui/, test/ui.test.ts)
-    â”œâ”€â”€ index.ts      # hooks del servidor: sustituciÃ³n, redacciÃ³n, RPC, /vault
-    â”œâ”€â”€ rpc.ts        # contrato RPC (7 mÃ©todos)
-    â”œâ”€â”€ tui.tsx       # /vault con diÃ¡logos (terminal)
-    â”œâ”€â”€ lib/
-    â”‚   â”œâ”€â”€ types.ts      # tipos, catÃ¡logos y errores
-    â”‚   â”œâ”€â”€ vault.ts      # formato, CRUD, auditorÃ­a, IO atÃ³mico
-    â”‚   â”œâ”€â”€ redact.ts     # sustituciÃ³n y redacciÃ³n
-    â”‚   â”œâ”€â”€ dpapi.ts      # cifrado DPAPI (stdin/stdout)
-    â”‚   â”œâ”€â”€ command.ts    # parser del comando /vault
-    â”‚   â””â”€â”€ inventory.ts  # bloque de inventario para el modelo
-    â”œâ”€â”€ ui/           # servidor local + interfaz (solo with-ui)
-    â””â”€â”€ test/         # pruebas con node --test
+├── no-ui/            # variante solo comandos
+└── with-ui/          # + interfaz web local (ui/, test/ui.test.ts)
+    ├── index.ts      # hooks del servidor: sustitución, redacción, RPC, /vault
+    ├── rpc.ts        # contrato RPC (7 métodos)
+    ├── tui.tsx       # /vault con diálogos (terminal)
+    ├── lib/
+    │   ├── types.ts      # tipos, catálogos y errores
+    │   ├── vault.ts      # formato, CRUD, auditoría, IO atómico
+    │   ├── redact.ts     # sustitución y redacción
+    │   ├── dpapi.ts      # cifrado DPAPI (stdin/stdout)
+    │   ├── command.ts    # parser del comando /vault
+    │   └── inventory.ts  # bloque de inventario para el modelo
+    ├── ui/           # servidor local + interfaz (solo with-ui)
+    └── test/         # pruebas con node --test
 ```
 
 Pruebas: `node --test test/` dentro de la variante elegida.

@@ -1,5 +1,5 @@
 /**
- * opencode-vault â€” tipos y constantes compartidas.
+ * opencode-vault — tipos y constantes compartidas.
  *
  * Este modulo NO importa nada del paquete de plugins de OpenCode ni de Node:
  * solo tipos, constantes y el error tipado del plugin. Asi puede importarse

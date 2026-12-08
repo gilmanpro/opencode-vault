@@ -1,4 +1,4 @@
-# opencode-vault Â· UI web local
+# opencode-vault · UI web local
 
 Panel HTTP **solo local** para gestionar la boveda cifrada de `opencode-vault` desde el
 navegador. Reutiliza la misma logica y el mismo cifrado que el plugin

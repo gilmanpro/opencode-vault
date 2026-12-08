@@ -1,5 +1,5 @@
 /**
- * opencode-vault â€” servidor HTTP local para gestionar la boveda desde el navegador.
+ * opencode-vault — servidor HTTP local para gestionar la boveda desde el navegador.
  *
  * Reutiliza EXACTAMENTE la misma logica y cifrado que el plugin:
  * openVault() de ../lib/vault.ts y createDpapi() de ../lib/dpapi.ts.

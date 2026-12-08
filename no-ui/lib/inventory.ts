@@ -1,5 +1,5 @@
 /**
- * opencode-vault â€” inventario textual de la boveda para el contexto del modelo.
+ * opencode-vault — inventario textual de la boveda para el contexto del modelo.
  *
  * Modulo puro (sin imports del host): construye el bloque de sistema que los
  * hooks "context" y "generate" inyectan en cada peticion al modelo para que
@@ -7,7 +7,7 @@
  * lo explique.
  *
  * Invariante de seguridad: el inventario SOLO lleva nombres de entradas,
- * tipos y nombres de campos â€” jamas valores. El tipo de entrada
+ * tipos y nombres de campos — jamas valores. El tipo de entrada
  * (VaultListedEntry) ni siquiera los transporta: no hay camino posible de un
  * valor al texto devuelto.
  */

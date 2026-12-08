@@ -1,6 +1,6 @@
 # opencode-vault
 
-**BÃ³veda local cifrada para [OpenCode](https://opencode.ai): guarda contraseÃ±as, API keys,
+**Bóveda local cifrada para [OpenCode](https://opencode.ai): guarda contraseñas, API keys,
 tokens, notas y tarjetas, y el modelo nunca recibe el valor.**
 
 [![Plataforma](https://img.shields.io/badge/plataforma-Windows-0078D4?logo=windows)](#)
@@ -11,25 +11,25 @@ tokens, notas y tarjetas, y el modelo nunca recibe el valor.**
 
 ---
 
-## Por quÃ©
+## Por qué
 
-Todo lo que escribes en un chat con un agente acaba en el historial de la sesiÃ³n,
-en los logs y en el proveedor del modelo. Una API key pegada en el chat estÃ¡
+Todo lo que escribes en un chat con un agente acaba en el historial de la sesión,
+en los logs y en el proveedor del modelo. Una API key pegada en el chat está
 comprometida. **opencode-vault** lo evita:
 
-1. **Entrada local** â€” guardas el secreto con `/vault set` (o desde la UI). Se cifra
-   en tu equipo con **DPAPI** y no se escribe en la conversaciÃ³n.
-2. **Uso por referencia** â€” el agente escribe `{{vault:github.value}}` y el valor se
+1. **Entrada local** — guardas el secreto con `/vault set` (o desde la UI). Se cifra
+   en tu equipo con **DPAPI** y no se escribe en la conversación.
+2. **Uso por referencia** — el agente escribe `{{vault:github.value}}` y el valor se
    inyecta **solo al ejecutar**, en el borde.
-3. **RedacciÃ³n** â€” si un valor aparece en una salida de herramienta o en el contexto,
+3. **Redacción** — si un valor aparece en una salida de herramienta o en el contexto,
    se sustituye por su marcador.
-4. **El agente sabe quÃ© hay** â€” un inventario `nombre (tipo): campos` se inyecta en
-   cada peticiÃ³n, siempre **sin valores**.
+4. **El agente sabe qué hay** — un inventario `nombre (tipo): campos` se inyecta en
+   cada petición, siempre **sin valores**.
 
 ```text
-tÃº  â†’ /vault set github token ghp_â€¦
-tÃº  â†’ /vault list            â†’ github (token): value
-agente â†’ curl -H "Authorization: Bearer {{vault:github.value}}" â€¦
+tú  → /vault set github token ghp_…
+tú  → /vault list            → github (token): value
+agente → curl -H "Authorization: Bearer {{vault:github.value}}" …
 modelo ve: el marcador.  El secreto solo existe en el proceso local.
 ```
 
@@ -39,18 +39,18 @@ modelo ve: el marcador.  El secreto solo existe en el proceso local.
 
 | | `no-ui` | `with-ui` |
 |---|---|---|
-| Comandos `/vault` | âœ… | âœ… |
-| Marcadores y redacciÃ³n | âœ… | âœ… |
-| Inventario para el modelo | âœ… | âœ… |
-| UI web local | â€” | âœ… |
+| Comandos `/vault` | ✅ | ✅ |
+| Marcadores y redacción | ✅ | ✅ |
+| Inventario para el modelo | ✅ | ✅ |
+| UI web local | — | ✅ |
 | Tests | 90 | 99 |
 
-Ambas comparten exactamente el mismo nÃºcleo (`lib/`) y el mismo formato de bÃ³veda.
+Ambas comparten exactamente el mismo núcleo (`lib/`) y el mismo formato de bóveda.
 Elige una; puedes cambiar cuando quieras copiando la otra encima.
 
 ---
 
-## InstalaciÃ³n
+## Instalación
 
 **Requisitos:** Windows, **OpenCode V2** y **Node.js 22+**. Cero dependencias: no hay
 `npm install`.
@@ -76,8 +76,8 @@ ID              VERSION  SOURCE
 opencode.vault  local    C:\Users\<tu-usuario>\.config\opencode\plugins\opencode-vault
 ```
 
-> **No** aÃ±adas la ruta a `opencode.jsonc`: `plugins/` se autodescubre y declararla
-> tambiÃ©n la cargarÃ­a dos veces.
+> **No** añadas la ruta a `opencode.jsonc`: `plugins/` se autodescubre y declararla
+> también la cargaría dos veces.
 
 Reinicia OpenCode y escribe `/vault status`.
 
@@ -111,7 +111,7 @@ node plugins/opencode-vault/ui/server.ts --open
 opencode-vault UI: http://127.0.0.1:<puerto>/?token=<aleatorio>
 ```
 
-Puerto y token aleatorios por ejecuciÃ³n, solo en `127.0.0.1`, token obligatorio,
+Puerto y token aleatorios por ejecución, solo en `127.0.0.1`, token obligatorio,
 CSP cerrada y sin valores en el HTML ni en los logs.
 
 ---
@@ -119,14 +119,14 @@ CSP cerrada y sin valores en el HTML ni en los logs.
 ## Seguridad
 
 **Protege:** cifrado en reposo (DPAPI `CurrentUser`), valores fuera del modelo y de la
-sesiÃ³n, redacciÃ³n de salidas, auditorÃ­a sin valores, `.vault/` fuera de git.
+sesión, redacción de salidas, auditoría sin valores, `.vault/` fuera de git.
 
-**No protege:** frente a un proceso que corra como tu usuario (DPAPI no usa contraseÃ±a
-maestra); el valor tecleado se ve en pantalla; la sustituciÃ³n inline puede permitir
-inyecciÃ³n shell si el secreto contiene metacaracteres (usa la variable de entorno);
+**No protege:** frente a un proceso que corra como tu usuario (DPAPI no usa contraseña
+maestra); el valor tecleado se ve en pantalla; la sustitución inline puede permitir
+inyección shell si el secreto contiene metacaracteres (usa la variable de entorno);
 no se redactan valores de menos de 6 caracteres.
 
-Desarrollo del modelo de amenazas: [docs/MANUAL.md Â§5](docs/MANUAL.md#5-seguridad).
+Desarrollo del modelo de amenazas: [docs/MANUAL.md §5](docs/MANUAL.md#5-seguridad).
 
 ---
 
@@ -138,7 +138,7 @@ node --test test/
 ```
 
 ```text
-â„¹ tests 99   â„¹ pass 94   â„¹ fail 0   â„¹ skipped 5   (with-ui; los 5 omitidos requieren DPAPI real)
+ℹ tests 99   ℹ pass 94   ℹ fail 0   ℹ skipped 5   (with-ui; los 5 omitidos requieren DPAPI real)
 ```
 
 ---
@@ -147,11 +147,11 @@ node --test test/
 
 Desarrollado y probado sobre **OpenCode Rune**, el cliente de escritorio de OpenCode
 reescrito en **Rust**: sin Electron ni Chromium, con interfaz renderizada por GPU y
-arranque mucho mÃ¡s ligero que la versiÃ³n anterior. El plugin usa solo la API pÃºblica
-de plugins V2, asÃ­ que funciona igual en la TUI de terminal.
+arranque mucho más ligero que la versión anterior. El plugin usa solo la API pública
+de plugins V2, así que funciona igual en la TUI de terminal.
 
 ---
 
 ## Licencia
 
-MIT â€” ver [LICENSE](LICENSE).
+MIT — ver [LICENSE](LICENSE).

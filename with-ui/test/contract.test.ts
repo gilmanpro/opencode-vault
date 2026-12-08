@@ -51,8 +51,8 @@ test("index.ts registra los 5 hooks de sesion", () => {
 
 test("index.ts cablea la interceptacion de /vault en el hook prompt", () => {
   // Regresion: importar el parser/ejecutor no basta; el hook prompt debe
-  // LLAMARLOS y sustituir event.prompt.text, si no el comando â€”y el valor
-  // que lleveâ€” se persistiria tal cual y llegaria al modelo.
+  // LLAMARLOS y sustituir event.prompt.text, si no el comando —y el valor
+  // que lleve— se persistiria tal cual y llegaria al modelo.
   assert.ok(
     /\bparseVaultCommand\(\s*[A-Za-z]/.test(indexSrc),
     "index.ts debe llamar a parseVaultCommand(...) en el hook prompt",

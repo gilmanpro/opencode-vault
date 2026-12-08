@@ -1,12 +1,12 @@
 /**
- * opencode-vault â€” comando /vault escrito en el prompt: parser y ejecutor.
+ * opencode-vault — comando /vault escrito en el prompt: parser y ejecutor.
  *
  * El comando /vault de la TUI (tui.tsx) solo existe en la terminal; aqui se
  * resuelve la misma superficie para cuando el usuario escribe `/vault ...`
  * como mensaje del prompt. Lo intercepta el hook `prompt` del servidor
  * (index.ts) ANTES de la admision: sus edits son el input canonico persistido
  * (contrato Q3 de .tmp/vault-api-contract.md), asi que el texto del comando
- * â€”y el valor que lleveâ€” jamas entra en la sesion ni llega al modelo.
+ * —y el valor que lleve— jamas entra en la sesion ni llega al modelo.
  *
  * Este modulo es PURO: no importa nada del host (ni el paquete de plugins de
  * OpenCode ni modulos de Node). Solo tipos y constantes de ./types.ts y la

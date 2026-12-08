@@ -1,14 +1,14 @@
-# opencode-vault â€” variante sin UI
+# opencode-vault — variante sin UI
 
-BÃ³veda local cifrada para OpenCode, **solo mediante comandos** (`/vault` y marcadores).
-Sin servidor web y sin superficie adicional: la mÃ¡s pequeÃ±a y la de menor superficie
+Bóveda local cifrada para OpenCode, **solo mediante comandos** (`/vault` y marcadores).
+Sin servidor web y sin superficie adicional: la más pequeña y la de menor superficie
 de ataque.
 
 Incluye:
 
-- `index.ts`, `rpc.ts`, `tui.tsx` â€” plugin de OpenCode (hooks, RPC, `/vault`)
-- `lib/` â€” nÃºcleo: cifrado DPAPI, formato y CRUD, redacciÃ³n, parser, inventario
-- `test/` â€” 90 pruebas con `node --test`
+- `index.ts`, `rpc.ts`, `tui.tsx` — plugin de OpenCode (hooks, RPC, `/vault`)
+- `lib/` — núcleo: cifrado DPAPI, formato y CRUD, redacción, parser, inventario
+- `test/` — 90 pruebas con `node --test`
 
 ## Instalar
 
@@ -32,7 +32,7 @@ No lo declares en `opencode.jsonc`: la carpeta `plugins/` se autodescubre.
 /vault audit 20
 ```
 
-Marcadores: `{{vault:github.value}}` Â· variable: `OPENCODE_VAULT_GITHUB`.
+Marcadores: `{{vault:github.value}}` · variable: `OPENCODE_VAULT_GITHUB`.
 
 ## Pruebas
 
