@@ -1,0 +1,16 @@
+# --- opencode-vault: excepcion al .gitignore de la raiz -----------------------
+# El .gitignore de la raiz del repo ignora el patron "package.json" en CUALQUIER
+# nivel (verificado: `git check-ignore -v plugins/opencode-vault/package.json`
+# -> `.gitignore:2:package.json`).
+#
+# El plugin NECESITA su package.json versionado: OpenCode resuelve las partes
+# server (index) / tui / rpc desde el directorio del plugin, y el manifiesto es
+# parte del contrato de carga.
+#
+# Los patrones de un .gitignore mas profundo tienen prioridad sobre los del
+# directorio padre, asi que esta negacion re-incluye SOLO el manifiesto de ESTE
+# directorio.
+!package.json
+
+# Dependencias locales del plugin, si el ejecutor llegara a instalar alguna.
+node_modules/

@@ -1,0 +1,803 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>opencode-vault · panel local</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0d1016;
+    --panel: #151a23;
+    --panel-2: #1b2230;
+    --border: #273041;
+    --text: #e7ebf3;
+    --muted: #8b95a8;
+    --accent: #5b9dff;
+    --accent-2: #33c69b;
+    --danger: #ff6b7a;
+    --warn: #f2b84b;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  html, body { min-height: 100%; }
+  body {
+    margin: 0;
+    background: radial-gradient(1200px 600px at 15% -10%, #172033 0%, var(--bg) 60%) fixed;
+    color: var(--text);
+    font: 15px/1.5 "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  }
+  [hidden] { display: none !important; }
+  .shell { width: min(1120px, 100%); margin: 0 auto; padding: 18px 16px 48px; }
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    flex-wrap: wrap; padding: 14px 16px; margin-bottom: 14px;
+    background: linear-gradient(180deg, #171e2a, #121721);
+    border: 1px solid var(--border); border-radius: var(--radius);
+  }
+  .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .logo {
+    width: 38px; height: 38px; flex: 0 0 38px; display: grid; place-items: center;
+    border-radius: 10px; background: linear-gradient(145deg, #2f6fd0, #33c69b);
+    color: #081018; font-weight: 800; font-size: 19px;
+  }
+  h1 { font-size: 17px; margin: 0; letter-spacing: .2px; }
+  h2 { font-size: 15px; margin: 0; }
+  .muted { color: var(--muted); }
+  .small { font-size: 12px; }
+  .pills { display: flex; gap: 8px; flex-wrap: wrap; }
+  .pill {
+    font-size: 12px; padding: 5px 10px; border-radius: 999px;
+    border: 1px solid var(--border); background: #10151d; color: #c8d2e4;
+    white-space: nowrap;
+  }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+  .tab {
+    appearance: none; border: 1px solid var(--border); background: #121822; color: #b9c4d8;
+    padding: 8px 14px; border-radius: 8px; cursor: pointer; font: inherit; font-size: 13px;
+  }
+  .tab:hover { border-color: #3b4a63; color: var(--text); }
+  .tab.active { background: #1c2a42; border-color: #3b6ea8; color: #fff; }
+  .panel {
+    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 16px; margin-bottom: 14px;
+  }
+  .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; min-width: 620px; }
+  th, td { padding: 9px 11px; text-align: left; vertical-align: top; border-bottom: 1px solid #202838; }
+  tr:last-child td { border-bottom: 0; }
+  th { font-size: 11px; text-transform: uppercase; letter-spacing: .7px; color: var(--muted); background: #111722; }
+  tbody tr:hover { background: #18202c; }
+  .cell-name { font-weight: 650; color: #fff; overflow-wrap: anywhere; }
+  .cell-type { color: #9fc0ff; font-size: 13px; }
+  .cell-fields { line-height: 1.9; }
+  .cell-actions { white-space: nowrap; }
+  .chip {
+    display: inline-block; margin: 1px 3px 1px 0; padding: 1px 7px; border-radius: 5px;
+    background: #1d2635; border: 1px solid #2b374b; color: #aab8cf; font-size: 11px;
+    font-family: ui-monospace, Consolas, "Cascadia Code", monospace;
+  }
+  .btn {
+    appearance: none; font: inherit; font-size: 13px; cursor: pointer;
+    border: 1px solid #3a4b66; background: #1e2a3d; color: #eaf0fb;
+    padding: 7px 12px; border-radius: 7px;
+  }
+  .btn:hover { background: #26344b; border-color: #4a6285; }
+  .btn:focus-visible, .tab:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 1px;
+  }
+  .btn.tiny { padding: 3px 9px; font-size: 12px; }
+  .btn.ghost { background: transparent; color: #b9c8e0; }
+  .btn.danger { border-color: #67313a; background: #2a1a1f; color: #ffb3bc; }
+  .btn.danger:hover { background: #3a2027; border-color: #8a3e4c; }
+  .empty { color: var(--muted); padding: 14px 4px 2px; }
+  .banner {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+    margin-bottom: 14px; padding: 10px 12px; border-radius: 8px; border: 1px solid #6f3642;
+    background: #2a171d; color: #ffc4cb;
+  }
+  .banner.success { border-color: #2c6b56; background: #12261f; color: #b7f0dd; }
+  .banner button {
+    appearance: none; background: transparent; border: 0; color: inherit; cursor: pointer;
+    font-size: 18px; line-height: 1; padding: 0 2px;
+  }
+  .grid2 { display: grid; grid-template-columns: 1fr 220px; gap: 12px; }
+  .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 12px; }
+  .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .field-name { font-size: 12px; color: var(--muted); font-family: ui-monospace, Consolas, "Cascadia Code", monospace; }
+  input, select, textarea {
+    width: 100%; font: inherit; color: var(--text); background: #0f141c;
+    border: 1px solid #2c3749; border-radius: 7px; padding: 8px 10px;
+  }
+  textarea { resize: vertical; min-height: 76px; }
+  .custom-fields { display: flex; flex-direction: column; gap: 10px; }
+  .custom-row { display: grid; grid-template-columns: 1fr 1.6fr auto; gap: 10px; align-items: end; }
+  .form-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+  .reveal-cell { padding: 0 !important; background: #101722; }
+  .reveal-box { padding: 12px 14px; border-top: 1px solid #223047; }
+  .reveal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+  .reveal-title { font-size: 13px; color: #c9d6ea; overflow-wrap: anywhere; }
+  .reveal-values { display: flex; flex-direction: column; gap: 8px; }
+  .value-line {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: 8px 10px; border: 1px solid #263349; border-radius: 8px; background: #131a25;
+  }
+  .value-field {
+    flex: 0 0 auto; font-size: 12px; color: #9fc0ff; min-width: 74px;
+    font-family: ui-monospace, Consolas, "Cascadia Code", monospace;
+  }
+  .value-text {
+    flex: 1 1 220px; min-width: 120px; overflow-wrap: anywhere; word-break: break-all;
+    background: #0b1017; border: 1px solid #222d40; border-radius: 6px; padding: 5px 8px;
+    font-family: ui-monospace, Consolas, "Cascadia Code", monospace; font-size: 13px; color: #d9e6ff;
+  }
+  .error-text { color: #ffb3bc; }
+  .mono { font-family: ui-monospace, Consolas, "Cascadia Code", monospace; }
+  .status-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+  .status-card { border: 1px solid var(--border); border-radius: 8px; background: #111722; padding: 12px; min-width: 0; }
+  .status-card .k { font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }
+  .status-card .v { margin-top: 4px; overflow-wrap: anywhere; }
+  .switch { display: flex; align-items: center; gap: 9px; }
+  .switch input { width: auto; }
+  @media (max-width: 720px) {
+    .shell { padding: 12px 10px 36px; }
+    .grid2 { grid-template-columns: 1fr; }
+    .custom-row { grid-template-columns: 1fr; }
+    .topbar { align-items: flex-start; }
+    table { min-width: 520px; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">V</div>
+      <div>
+        <h1>opencode-vault</h1>
+        <div class="muted small">Panel local · bóveda cifrada</div>
+      </div>
+    </div>
+    <div class="pills" aria-label="Estado">
+      <span class="pill" id="pillEntries">…</span>
+      <span class="pill" id="pillEncrypted">…</span>
+      <span class="pill" id="pillRedaction">…</span>
+    </div>
+  </header>
+
+  <div class="banner" id="banner" role="alert" hidden>
+    <span id="bannerText"></span>
+    <button type="button" id="bannerClose" aria-label="Cerrar aviso">×</button>
+  </div>
+
+  <nav class="tabs" role="tablist" aria-label="Vistas">
+    <button type="button" class="tab active" data-view="vault" role="tab" aria-selected="true">Bóveda</button>
+    <button type="button" class="tab" data-view="new" role="tab" aria-selected="false">Nueva entrada</button>
+    <button type="button" class="tab" data-view="audit" role="tab" aria-selected="false">Auditoría</button>
+    <button type="button" class="tab" data-view="settings" role="tab" aria-selected="false">Ajustes</button>
+  </nav>
+
+  <main>
+    <section id="view-vault" class="view" role="tabpanel">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Entradas</h2>
+          <button type="button" class="btn tiny ghost" id="refreshVault">Actualizar</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Nombre</th>
+                <th scope="col">Tipo</th>
+                <th scope="col">Campos</th>
+                <th scope="col">Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="entriesBody"></tbody>
+          </table>
+        </div>
+        <p class="empty" id="emptyVault" hidden>La bóveda está vacía. Crea una entrada en la pestaña «Nueva entrada».</p>
+      </div>
+    </section>
+
+    <section id="view-new" class="view" role="tabpanel" hidden>
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Nueva entrada</h2>
+          <span class="muted small">Los valores salen del formulario directamente al servidor local.</span>
+        </div>
+        <form id="entryForm" autocomplete="off">
+          <div class="grid2">
+            <label class="field">
+              <span class="field-name">nombre</span>
+              <input id="entryName" name="name" type="text" placeholder="p. ej. github" spellcheck="false" required>
+            </label>
+            <label class="field">
+              <span class="field-name">tipo</span>
+              <select id="entryType" name="type"></select>
+            </label>
+          </div>
+          <div class="fields" id="dynamicFields"></div>
+          <div class="form-actions">
+            <button type="submit" class="btn">Guardar entrada</button>
+            <button type="reset" class="btn ghost">Limpiar</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <section id="view-audit" class="view" role="tabpanel" hidden>
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Auditoría · últimos 50 eventos</h2>
+          <button type="button" class="btn tiny ghost" id="refreshAudit">Actualizar</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Fecha</th>
+                <th scope="col">Acción</th>
+                <th scope="col">Entrada</th>
+                <th scope="col">Campo</th>
+                <th scope="col">Origen</th>
+              </tr>
+            </thead>
+            <tbody id="auditBody"></tbody>
+          </table>
+        </div>
+        <p class="empty" id="emptyAudit" hidden>No hay eventos de auditoría todavía.</p>
+      </div>
+    </section>
+
+    <section id="view-settings" class="view" role="tabpanel" hidden>
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Estado y redacción</h2>
+          <button type="button" class="btn tiny ghost" id="refreshStatus">Actualizar</button>
+        </div>
+        <div class="status-grid">
+          <div class="status-card"><div class="k">Entradas</div><div class="v" id="statusEntries">…</div></div>
+          <div class="status-card"><div class="k">Cifrado</div><div class="v" id="statusEncrypted">…</div></div>
+          <div class="status-card"><div class="k">Archivo</div><div class="v mono small" id="statusFile">…</div></div>
+          <div class="status-card"><div class="k">Redacción</div><div class="v" id="statusOptions">…</div></div>
+        </div>
+      </div>
+      <div class="panel">
+        <form id="optionsForm">
+          <label class="switch">
+            <input type="checkbox" id="redactionToggle">
+            <span>Redactar valores de la bóveda en salidas de herramientas</span>
+          </label>
+          <label class="field" style="margin-top:12px; max-width:320px;">
+            <span class="field-name">minRedactLength</span>
+            <input type="number" id="minRedactLength" min="0" step="1" inputmode="numeric">
+          </label>
+          <div class="form-actions">
+            <button type="submit" class="btn">Guardar ajustes</button>
+          </div>
+        </form>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var FIELDS = {
+    password: ["password"],
+    api_key: ["value"],
+    token: ["value"],
+    login: ["username", "password", "url"],
+    note: ["text"],
+    card: ["holder", "number", "cvv", "expiry"],
+    custom: []
+  };
+
+  var TOKEN = new URLSearchParams(window.location.search).get("token") || "";
+
+  var banner = document.getElementById("banner");
+  var bannerText = document.getElementById("bannerText");
+  var bannerTimer = 0;
+
+  var typeSelect = document.getElementById("entryType");
+  var dynamicFields = document.getElementById("dynamicFields");
+  var redactionToggle = document.getElementById("redactionToggle");
+  var minLengthInput = document.getElementById("minRedactLength");
+
+  var views = {
+    vault: document.getElementById("view-vault"),
+    "new": document.getElementById("view-new"),
+    audit: document.getElementById("view-audit"),
+    settings: document.getElementById("view-settings")
+  };
+  var tabs = Array.prototype.slice.call(document.querySelectorAll(".tab"));
+
+  function el(tag, className) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    return node;
+  }
+
+  function text(tag, value, className) {
+    var node = el(tag, className);
+    node.textContent = String(value);
+    return node;
+  }
+
+  function button(label, className) {
+    var node = el("button", className);
+    node.type = "button";
+    node.textContent = label;
+    return node;
+  }
+
+  function showBanner(message, kind) {
+    banner.hidden = false;
+    banner.className = "banner" + (kind === "success" ? " success" : "");
+    bannerText.textContent = String(message);
+    if (bannerTimer) {
+      clearTimeout(bannerTimer);
+      bannerTimer = 0;
+    }
+    if (kind === "success") {
+      bannerTimer = setTimeout(function () {
+        banner.hidden = true;
+      }, 5000);
+    }
+  }
+
+  function hideBanner() {
+    banner.hidden = true;
+  }
+
+  async function api(path, options) {
+    if (!TOKEN) throw new Error("Token de sesión ausente en la URL.");
+    var opts = options || {};
+    var headers = Object.assign({ "x-vault-token": TOKEN }, opts.headers || {});
+    var init = {
+      method: opts.method || "GET",
+      headers: headers,
+      cache: "no-store"
+    };
+    if (opts.body !== undefined) {
+      headers["content-type"] = "application/json";
+      init.body = JSON.stringify(opts.body);
+    }
+    var response = await fetch(path, init);
+    var data = null;
+    try {
+      data = await response.json();
+    } catch (error) {
+      data = null;
+    }
+    if (!response.ok) {
+      var message = data && data.error && data.error.message
+        ? data.error.message
+        : "Error HTTP " + response.status;
+      throw new Error(message);
+    }
+    return data;
+  }
+
+  function getField(name, field) {
+    return api("/api/get?name=" + encodeURIComponent(name) + "&field=" + encodeURIComponent(field));
+  }
+
+  async function copyText(value) {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(value);
+      return;
+    }
+    var area = document.createElement("textarea");
+    area.value = value;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.top = "-1000px";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    var copied = document.execCommand("copy");
+    area.remove();
+    if (!copied) throw new Error("No se pudo copiar al portapapeles.");
+  }
+
+  function switchView(name) {
+    Object.keys(views).forEach(function (key) {
+      views[key].hidden = key !== name;
+    });
+    tabs.forEach(function (tab) {
+      var active = tab.getAttribute("data-view") === name;
+      tab.classList.toggle("active", active);
+      tab.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    if (name === "audit") void loadAudit();
+    if (name === "settings") void loadStatus();
+  }
+
+  function statusText(entries) {
+    return entries === 1 ? "1 entrada" : String(entries) + " entradas";
+  }
+
+  async function loadStatus() {
+    try {
+      var status = await api("/api/status");
+      document.getElementById("pillEntries").textContent = statusText(status.entries);
+      document.getElementById("pillEncrypted").textContent = status.encrypted ? "cifrada" : "sin cifrar";
+      document.getElementById("pillRedaction").textContent = status.options.redaction ? "redacción on" : "redacción off";
+      document.getElementById("statusEntries").textContent = String(status.entries);
+      document.getElementById("statusEncrypted").textContent = status.encrypted ? "sí (DPAPI / crypto inyectado)" : "no";
+      document.getElementById("statusFile").textContent = status.file;
+      document.getElementById("statusOptions").textContent = status.options.redaction
+        ? "activada · mínimo " + status.options.minRedactLength + " caracteres"
+        : "desactivada · mínimo " + status.options.minRedactLength + " caracteres";
+      redactionToggle.checked = status.options.redaction;
+      minLengthInput.value = String(status.options.minRedactLength);
+    } catch (error) {
+      showBanner(error.message, "error");
+    }
+  }
+
+  function buildEntryRow(entry) {
+    var row = el("tr");
+    row.appendChild(text("td", entry.name, "cell-name"));
+    row.appendChild(text("td", entry.type, "cell-type"));
+
+    var fieldsCell = el("td", "cell-fields");
+    if (entry.fields.length === 0) {
+      fieldsCell.appendChild(text("span", "—", "muted"));
+    } else {
+      entry.fields.forEach(function (field) {
+        fieldsCell.appendChild(text("span", field, "chip"));
+      });
+    }
+    row.appendChild(fieldsCell);
+
+    var actions = el("td", "cell-actions");
+    var reveal = button("Revelar", "btn tiny");
+    var copy = button("Copiar", "btn tiny ghost");
+    var remove = button("Borrar", "btn tiny danger");
+
+    reveal.addEventListener("click", function () { void toggleReveal(entry, row, reveal); });
+    copy.addEventListener("click", function () { void copyFirstField(entry); });
+    remove.addEventListener("click", function () { void removeEntry(entry); });
+
+    actions.appendChild(reveal);
+    actions.appendChild(copy);
+    actions.appendChild(remove);
+    row.appendChild(actions);
+    return row;
+  }
+
+  async function loadList() {
+    try {
+      var data = await api("/api/list");
+      var entries = data.entries || [];
+      var tbody = document.getElementById("entriesBody");
+      tbody.replaceChildren();
+      entries.forEach(function (entry) {
+        tbody.appendChild(buildEntryRow(entry));
+      });
+      document.getElementById("emptyVault").hidden = entries.length !== 0;
+    } catch (error) {
+      showBanner(error.message, "error");
+    }
+  }
+
+  function buildValueLine(entry, field, initialValue) {
+    var line = el("div", "value-line");
+    line.appendChild(text("span", field, "value-field"));
+
+    var code = el("code", "value-text");
+    var value = initialValue;
+    code.textContent = value;
+
+    var show = button("Mostrar", "btn tiny");
+    var hide = button("Ocultar", "btn tiny");
+    var copy = button("Copiar", "btn tiny ghost");
+    show.hidden = true;
+
+    hide.addEventListener("click", function () {
+      value = null;
+      code.textContent = "••••••••";
+      hide.hidden = true;
+      show.hidden = false;
+    });
+
+    show.addEventListener("click", async function () {
+      try {
+        var data = await getField(entry.name, field);
+        value = data.value;
+        code.textContent = value;
+        show.hidden = true;
+        hide.hidden = false;
+      } catch (error) {
+        showBanner(error.message, "error");
+      }
+    });
+
+    copy.addEventListener("click", async function () {
+      try {
+        var current = value;
+        if (current === null) {
+          var data = await getField(entry.name, field);
+          current = data.value;
+        }
+        await copyText(current);
+        showBanner("Copiado " + entry.name + "." + field, "success");
+      } catch (error) {
+        showBanner(error.message, "error");
+      }
+    });
+
+    line.appendChild(code);
+    line.appendChild(show);
+    line.appendChild(hide);
+    line.appendChild(copy);
+    return line;
+  }
+
+  async function toggleReveal(entry, row, trigger) {
+    var next = row.nextElementSibling;
+    if (next && next.classList.contains("reveal-row")) {
+      next.remove();
+      trigger.textContent = "Revelar";
+      return;
+    }
+
+    trigger.textContent = "Ocultar";
+    var revealRow = el("tr", "reveal-row");
+    var cell = el("td", "reveal-cell");
+    cell.colSpan = 4;
+
+    var box = el("div", "reveal-box");
+    var head = el("div", "reveal-head");
+    head.appendChild(text("span", "Valores de " + entry.name, "reveal-title"));
+    var close = button("Cerrar", "btn tiny ghost");
+    close.addEventListener("click", function () {
+      revealRow.remove();
+      trigger.textContent = "Revelar";
+    });
+    head.appendChild(close);
+
+    var values = el("div", "reveal-values");
+    values.appendChild(text("p", "Cargando valores…", "muted small"));
+
+    box.appendChild(head);
+    box.appendChild(values);
+    cell.appendChild(box);
+    revealRow.appendChild(cell);
+    row.after(revealRow);
+
+    try {
+      values.replaceChildren();
+      for (var index = 0; index < entry.fields.length; index += 1) {
+        var field = entry.fields[index];
+        var data = await getField(entry.name, field);
+        values.appendChild(buildValueLine(entry, field, data.value));
+      }
+    } catch (error) {
+      values.replaceChildren(text("p", error.message, "error-text"));
+      showBanner(error.message, "error");
+    }
+  }
+
+  async function copyFirstField(entry) {
+    if (entry.fields.length === 0) {
+      showBanner("La entrada no tiene campos que copiar.", "error");
+      return;
+    }
+    try {
+      var data = await getField(entry.name, entry.fields[0]);
+      await copyText(data.value);
+      showBanner("Copiado " + entry.name + "." + data.field, "success");
+    } catch (error) {
+      showBanner(error.message, "error");
+    }
+  }
+
+  async function removeEntry(entry) {
+    if (!window.confirm('¿Borrar la entrada "' + entry.name + '"?')) return;
+    try {
+      var result = await api("/api/rm", { method: "POST", body: { name: entry.name } });
+      if (result.removed) showBanner("Entrada borrada: " + entry.name, "success");
+      else showBanner("La entrada ya no existía.", "error");
+      await Promise.all([loadList(), loadStatus()]);
+    } catch (error) {
+      showBanner(error.message, "error");
+    }
+  }
+
+  function formatTimestamp(ts) {
+    var date = new Date(ts);
+    if (isNaN(date.getTime())) return String(ts);
+    return date.toLocaleString();
+  }
+
+  async function loadAudit() {
+    try {
+      var data = await api("/api/audit?limit=50");
+      var events = (data.events || []).slice().reverse();
+      var tbody = document.getElementById("auditBody");
+      tbody.replaceChildren();
+      events.forEach(function (event) {
+        var row = el("tr");
+        row.appendChild(text("td", formatTimestamp(event.ts), "small muted"));
+        row.appendChild(text("td", event.action, "cell-type"));
+        row.appendChild(text("td", event.name, "cell-name"));
+        row.appendChild(text("td", event.field === undefined ? "—" : event.field, "mono small"));
+        row.appendChild(text("td", event.source, "mono small"));
+        tbody.appendChild(row);
+      });
+      document.getElementById("emptyAudit").hidden = events.length !== 0;
+    } catch (error) {
+      showBanner(error.message, "error");
+    }
+  }
+
+  function addCustomRow(container) {
+    var row = el("div", "custom-row");
+
+    var nameLabel = el("label", "field");
+    nameLabel.appendChild(text("span", "campo", "field-name"));
+    var name = document.createElement("input");
+    name.type = "text";
+    name.setAttribute("data-custom-name", "1");
+    name.placeholder = "p. ej. pin";
+    name.autocomplete = "off";
+    name.spellcheck = false;
+    nameLabel.appendChild(name);
+
+    var valueLabel = el("label", "field");
+    valueLabel.appendChild(text("span", "valor", "field-name"));
+    var value = document.createElement("input");
+    value.type = "text";
+    value.setAttribute("data-custom-value", "1");
+    value.placeholder = "valor";
+    value.autocomplete = "off";
+    value.spellcheck = false;
+    valueLabel.appendChild(value);
+
+    var remove = button("Quitar", "btn tiny danger");
+    remove.addEventListener("click", function () {
+      if (container.children.length > 1) {
+        row.remove();
+      } else {
+        name.value = "";
+        value.value = "";
+      }
+    });
+
+    row.appendChild(nameLabel);
+    row.appendChild(valueLabel);
+    row.appendChild(remove);
+    container.appendChild(row);
+  }
+
+  function renderFields(type) {
+    dynamicFields.replaceChildren();
+    if (type === "custom") {
+      var wrap = el("div", "custom-fields");
+      addCustomRow(wrap);
+      var add = button("+ Añadir campo", "btn tiny ghost");
+      add.addEventListener("click", function () { addCustomRow(wrap); });
+      dynamicFields.appendChild(wrap);
+      dynamicFields.appendChild(add);
+      return;
+    }
+
+    var list = FIELDS[type] || [];
+    list.forEach(function (field) {
+      var label = el("label", "field");
+      label.appendChild(text("span", field, "field-name"));
+      var input;
+      if (field === "text") {
+        input = document.createElement("textarea");
+        input.rows = 3;
+      } else {
+        input = document.createElement("input");
+        input.type = field === "password" || field === "cvv" ? "password" : "text";
+        input.autocomplete = "off";
+      }
+      input.setAttribute("data-field", field);
+      input.spellcheck = false;
+      input.placeholder = field;
+      label.appendChild(input);
+      dynamicFields.appendChild(label);
+    });
+  }
+
+  Object.keys(FIELDS).forEach(function (type) {
+    var option = document.createElement("option");
+    option.value = type;
+    option.textContent = type;
+    typeSelect.appendChild(option);
+  });
+  typeSelect.addEventListener("change", function () { renderFields(typeSelect.value); });
+  renderFields(typeSelect.value);
+
+  document.getElementById("entryForm").addEventListener("submit", async function (event) {
+    event.preventDefault();
+    hideBanner();
+    var name = document.getElementById("entryName").value.trim();
+    var type = typeSelect.value;
+    var fields = {};
+
+    if (type === "custom") {
+      var rows = dynamicFields.querySelectorAll(".custom-row");
+      rows.forEach(function (row) {
+        var fieldName = row.querySelector("[data-custom-name]").value.trim();
+        var fieldValue = row.querySelector("[data-custom-value]").value;
+        if (fieldName !== "") fields[fieldName] = fieldValue;
+      });
+    } else {
+      var inputs = dynamicFields.querySelectorAll("[data-field]");
+      inputs.forEach(function (input) {
+        if (input.value !== "") fields[input.getAttribute("data-field")] = input.value;
+      });
+    }
+
+    try {
+      var result = await api("/api/set", {
+        method: "POST",
+        body: { name: name, type: type, fields: fields }
+      });
+      showBanner("Entrada guardada: " + result.name, "success");
+      document.getElementById("entryForm").reset();
+      renderFields(typeSelect.value);
+      await Promise.all([loadList(), loadStatus()]);
+      switchView("vault");
+    } catch (error) {
+      showBanner(error.message, "error");
+    }
+  });
+
+  document.getElementById("optionsForm").addEventListener("submit", async function (event) {
+    event.preventDefault();
+    hideBanner();
+    var raw = minLengthInput.value.trim();
+    if (raw === "" || !/^[0-9]+$/.test(raw)) {
+      showBanner("El umbral debe ser un entero mayor o igual que 0.", "error");
+      return;
+    }
+    try {
+      var next = await api("/api/options", {
+        method: "POST",
+        body: { redaction: redactionToggle.checked, minRedactLength: Number(raw) }
+      });
+      redactionToggle.checked = next.redaction;
+      minLengthInput.value = String(next.minRedactLength);
+      await loadStatus();
+      showBanner("Ajustes guardados.", "success");
+    } catch (error) {
+      showBanner(error.message, "error");
+    }
+  });
+
+  document.getElementById("refreshVault").addEventListener("click", function () {
+    void Promise.all([loadList(), loadStatus()]);
+  });
+  document.getElementById("refreshAudit").addEventListener("click", function () { void loadAudit(); });
+  document.getElementById("refreshStatus").addEventListener("click", function () { void loadStatus(); });
+  document.getElementById("bannerClose").addEventListener("click", hideBanner);
+
+  tabs.forEach(function (tab) {
+    tab.addEventListener("click", function () {
+      switchView(tab.getAttribute("data-view"));
+    });
+  });
+
+  if (!TOKEN) {
+    showBanner("Falta el token de sesión en la URL. Abre la dirección completa que imprime el servidor.", "error");
+  } else {
+    void Promise.all([loadStatus(), loadList()]);
+  }
+})();
+</script>
+</body>
+</html>

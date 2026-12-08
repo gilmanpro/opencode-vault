@@ -1,0 +1,4 @@
+node_modules/
+.vault/
+.tmp/
+*.log
