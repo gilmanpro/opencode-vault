@@ -18,7 +18,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { formatHelp, parseVaultCommand, runVaultCommand } from "../lib/command.ts";
+import {
+  executeVaultText,
+  formatHelp,
+  normalizeType,
+  parseVaultCommand,
+  runVaultCommand,
+} from "../lib/command.ts";
 import type { CommandDeps } from "../lib/command.ts";
 import { DEFAULT_FIELD, DEFAULT_OPTIONS, VaultError } from "../lib/types.ts";
 import type {
@@ -418,6 +424,77 @@ test("parse: campo invalido lanza CAMPO_INVALIDO sin valor", () => {
   assert.ok(!campoGet.message.includes("bad.field"), "el mensaje no debe hacer eco de lo tecleado");
 });
 
+test("normalizeType: alias espanoles, mayusculas y tildes", () => {
+  const casos: Array<[string, VaultEntryType | null]> = [
+    ["password", "password"],
+    ["PASSWORD", "password"],
+    ["contrasena", "password"],
+    ["contraseña", "password"],
+    ["Contraseña", "password"],
+    ["clave", "password"],
+    ["card", "card"],
+    ["tarjeta", "card"],
+    ["TARJETA", "card"],
+    ["Tárjeta", "card"],
+    ["note", "note"],
+    ["nota", "note"],
+    ["NOTA", "note"],
+    ["login", "login"],
+    ["usuario", "login"],
+    ["USUARIO", "login"],
+    ["api_key", "api_key"],
+    ["apikey", "api_key"],
+    ["api-key", "api_key"],
+    ["api key", "api_key"],
+    ["Api-Key", "api_key"],
+    ["token", "token"],
+    ["TOKEN", "token"],
+    ["custom", "custom"],
+    ["personalizado", "custom"],
+    ["Personalizado", "custom"],
+    ["", null],
+    ["tarjetas", null],
+    ["tipoInvalido", null],
+    ["pass word", null],
+  ];
+  for (const [raw, esperado] of casos) {
+    assert.equal(normalizeType(raw), esperado, "tipo inesperado para " + raw);
+  }
+});
+
+test("parse: set acepta tipos en espanol (alias normalizados)", () => {
+  assert.deepEqual(parseVaultCommand("/vault set x contraseña " + SECRETO), {
+    sub: "set",
+    name: "x",
+    type: "password",
+    fields: { password: SECRETO },
+  });
+  assert.deepEqual(parseVaultCommand("/vault set x TÁRJETA number=4111111111111111"), {
+    sub: "set",
+    name: "x",
+    type: "card",
+    fields: { number: "4111111111111111" },
+  });
+  assert.deepEqual(parseVaultCommand("/vault set x nota hola"), {
+    sub: "set",
+    name: "x",
+    type: "note",
+    fields: { text: "hola" },
+  });
+  assert.deepEqual(parseVaultCommand("/vault set x USUARIO username=u password=p url=h"), {
+    sub: "set",
+    name: "x",
+    type: "login",
+    fields: { username: "u", password: "p", url: "h" },
+  });
+  assert.deepEqual(parseVaultCommand("/vault set x Personalizado campo=" + SECRETO), {
+    sub: "set",
+    name: "x",
+    type: "custom",
+    fields: { campo: SECRETO },
+  });
+});
+
 // ---------------------------------------------------------------------------
 // run
 // ---------------------------------------------------------------------------
@@ -580,4 +657,196 @@ test("run: el fallo del portapapeles no filtra el valor", async () => {
   );
   assert.ok(error instanceof VaultError, "esperaba VaultError");
   assert.ok(!error.message.includes(SECRETO), "el error no debe contener el valor");
+});
+
+// ---------------------------------------------------------------------------
+// parse + run: subcomando ui
+// ---------------------------------------------------------------------------
+
+test("parse: ui con y sin opciones", () => {
+  assert.deepEqual(parseVaultCommand("/vault ui"), { sub: "ui", open: true });
+  assert.deepEqual(parseVaultCommand("/vault ui --no-open"), { sub: "ui", open: false });
+  assert.deepEqual(parseVaultCommand("/vault ui --port 8080"), {
+    sub: "ui",
+    port: 8080,
+    open: true,
+  });
+  assert.deepEqual(parseVaultCommand("/vault ui --port 0"), { sub: "ui", port: 0, open: true });
+  assert.deepEqual(parseVaultCommand("/vault ui --port 1234 --no-open"), {
+    sub: "ui",
+    port: 1234,
+    open: false,
+  });
+  // Ultima opcion repetida gana.
+  assert.deepEqual(parseVaultCommand("/vault ui --no-open --port 7"), {
+    sub: "ui",
+    port: 7,
+    open: false,
+  });
+});
+
+test("parse: ui rechaza opciones invalidas con error tipado fijo", () => {
+  for (const raw of [
+    "--port",
+    "--port x",
+    "--port -1",
+    "--port 65536",
+    "--port 2 3",
+    "--open",
+    "extra",
+    "--no-open extra",
+  ]) {
+    const error = catchVaultError(() => parseVaultCommand("/vault ui " + raw));
+    assert.equal(error.code, "CAMPO_INVALIDO", "codigo inesperado para ui " + raw);
+    // El mensaje es uno de los dos textos fijos: jamas eco de lo tecleado.
+    assert.ok(
+      error.message === "Sintaxis no valida para ui: usa /vault ui [--port N] [--no-open]." ||
+        error.message === 'El valor de "--port" debe ser un entero entre 0 y 65535.',
+      "mensaje inesperado: " + error.message,
+    );
+  }
+});
+
+test("run: ui sin startUi lanza el error controlado de variante sin UI", async () => {
+  const { deps } = makeHarness();
+  const error = await runVaultCommand({ sub: "ui", open: true }, deps).then(
+    () => null,
+    (reason: unknown) => reason,
+  );
+  assert.ok(error instanceof VaultError, "esperaba VaultError");
+  assert.equal(error.code, "BOVEDA_NO_INICIALIZADA");
+  assert.equal(error.message, "Esta instalacion no incluye la UI (variante sin UI).");
+});
+
+/** Notice fijo de ui: jamas lleva URL ni secreto de sesion. */
+const UI_NOTICE =
+  "[opencode-vault] UI abierta en el navegador; si no se abrio, la URL esta en el portapapeles.";
+
+test("run: ui con startUi resuelve con notice fijo (sin URL ni token)", async () => {
+  const llamadas: Array<{ port?: number; open: boolean }> = [];
+  const { deps } = makeHarness();
+  const conUi: CommandDeps = {
+    ...deps,
+    startUi: async (opts) => {
+      llamadas.push(opts);
+    },
+  };
+
+  const nota = await runVaultCommand({ sub: "ui", port: 8080, open: false }, conUi);
+  assert.equal(nota, UI_NOTICE);
+  assert.ok(!nota.includes("token="), "el notice no debe contener el secreto de sesion");
+  assert.ok(!nota.includes("http://"), "el notice no debe contener la URL");
+  assert.deepEqual(llamadas, [{ port: 8080, open: false }]);
+
+  const defecto = await runVaultCommand({ sub: "ui", open: true }, conUi);
+  assert.equal(defecto, UI_NOTICE);
+  assert.ok(!defecto.includes("token="), "el notice no debe contener el secreto de sesion");
+  assert.ok(!defecto.includes("http://"), "el notice no debe contener la URL");
+  assert.deepEqual(llamadas[1], { port: undefined, open: true });
+});
+
+test("executeVaultText: un fallo de startUi se traduce en notice de error sin URL", async () => {
+  const { deps } = makeHarness();
+  const falla: CommandDeps = {
+    ...deps,
+    startUi: async () => {
+      throw new VaultError("BOVEDA_NO_INICIALIZADA", "No se pudo arrancar la UI de la boveda.");
+    },
+  };
+  const nota = await executeVaultText("/vault ui", falla);
+  assert.equal(nota, "[opencode-vault] error: No se pudo arrancar la UI de la boveda.");
+  assert.ok(!nota.includes("token="), "el notice no debe contener el secreto de sesion");
+  assert.ok(!nota.includes("http://"), "el notice no debe contener la URL");
+});
+
+// ---------------------------------------------------------------------------
+// executeVaultText: entrada unica de los adaptadores (nunca lanza)
+// ---------------------------------------------------------------------------
+
+test("executeVaultText: texto que no es comando devuelve null", async () => {
+  const { deps } = makeHarness();
+  assert.equal(await executeVaultText("hola, explica que es /vault status", deps), null);
+  assert.equal(await executeVaultText("", deps), null);
+  assert.equal(await executeVaultText("   /vaultx status", deps), null);
+});
+
+test("executeVaultText: sintaxis invalida devuelve notice de error sin eco del valor", async () => {
+  const { deps } = makeHarness();
+
+  const simple = await executeVaultText("/vault foo", deps);
+  assert.equal(simple, "[opencode-vault] error: Sintaxis no valida. Usa /vault help.");
+
+  const conValor = await executeVaultText("/vault status ahora " + SECRETO, deps);
+  assert.ok(conValor !== null, "debe haber notice");
+  assert.ok(conValor.startsWith("[opencode-vault] error: "), "notice de error");
+  assert.ok(!conValor.includes(SECRETO), "el notice no debe contener valores");
+});
+
+test("executeVaultText: tipo invalido devuelve notice de error (sin excepcion)", async () => {
+  const { vault, deps } = makeHarness();
+  const nota = await executeVaultText("/vault set x tipoInvalido " + SECRETO, deps);
+  assert.ok(nota !== null, "debe haber notice");
+  assert.ok(nota.startsWith("[opencode-vault] error: "), "notice de error");
+  assert.ok(
+    nota.includes("Tipo de entrada no soportado"),
+    "el notice debe describir el fallo con datos estaticos",
+  );
+  assert.ok(nota.includes("alias"), "el mensaje debe mencionar los alias en espanol");
+  assert.ok(!nota.includes(SECRETO), "el notice no debe contener valores");
+  assert.equal(vault.entries.size, 0, "no debe guardarse nada");
+});
+
+test("executeVaultText: comando valido devuelve el notice normal", async () => {
+  const { vault, deps } = makeHarness();
+  const nota = await executeVaultText("/vault set github token " + SECRETO, deps);
+  assert.equal(nota, "[opencode-vault] guardado github (token)");
+  assert.equal(await vault.getField("github"), SECRETO, "el valor debe quedar guardado");
+});
+
+test("executeVaultText: un fallo de ejecucion se traduce a notice de error", async () => {
+  const { vault, clipboard, deps } = makeHarness();
+  await vault.set("github", "token", { value: SECRETO });
+  clipboard.fail = true;
+  const nota = await executeVaultText("/vault get github", deps);
+  assert.equal(
+    nota,
+    "[opencode-vault] error: No se pudo copiar el valor al portapapeles (Set-Clipboard).",
+  );
+  assert.ok(!nota.includes(SECRETO), "el notice no debe contener el valor");
+});
+
+test("executeVaultText: ui sin startUi se traduce en notice de error", async () => {
+  const { deps } = makeHarness();
+  const nota = await executeVaultText("/vault ui", deps);
+  assert.equal(
+    nota,
+    "[opencode-vault] error: Esta instalacion no incluye la UI (variante sin UI).",
+  );
+});
+
+test("executeVaultText: NUNCA lanza, ni con boveda y copia rotas", async () => {
+  // Boveda cuyos metodos rechazan con un error NO tipado que lleva el valor:
+  // el notice de salida debe ser el texto fijo generico, sin eco.
+  const roto = new Proxy({} as Vault, {
+    get: () => (..._args: unknown[]) => Promise.reject(new Error("fallo interno " + SECRETO)),
+  });
+  const deps: CommandDeps = {
+    vault: roto,
+    copy: async () => {
+      throw new Error("fallo de copia " + SECRETO);
+    },
+  };
+
+  await assert.doesNotReject(() => executeVaultText("hola", deps));
+  await assert.doesNotReject(() => executeVaultText("/vault foo", deps));
+  await assert.doesNotReject(() => executeVaultText("/vault set x tipoInvalido v", deps));
+  await assert.doesNotReject(() => executeVaultText("/vault list", deps));
+  await assert.doesNotReject(() => executeVaultText("/vault ui", deps));
+
+  const generico = await executeVaultText("/vault list", deps);
+  assert.equal(
+    generico,
+    "[opencode-vault] error: No se pudo ejecutar el comando de la boveda.",
+  );
+  assert.ok(!generico.includes(SECRETO), "el notice generico no debe arrastrar el error crudo");
 });

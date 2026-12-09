@@ -49,26 +49,42 @@ test("index.ts registra los 5 hooks de sesion", () => {
   }
 });
 
-test("index.ts cablea la interceptacion de /vault en el hook prompt", () => {
-  // Regresion: importar el parser/ejecutor no basta; el hook prompt debe
-  // LLAMARLOS y sustituir event.prompt.text, si no el comando —y el valor
-  // que lleve— se persistiria tal cual y llegaria al modelo.
+test("index.ts cablea la interceptacion de /vault via executeVaultText", () => {
+  // Regresion (500 en /api/session/:id/command): el parseo corria FUERA del
+  // try del execute y un VaultError de sintaxis escapaba al host. Ahora la
+  // unica via es executeVaultText (lib/command.ts), que absorbe parse y
+  // ejecucion y NUNCA lanza; index.ts no debe volver a llamar al parser ni
+  // al ejecutor directamente.
   assert.ok(
-    /\bparseVaultCommand\(\s*[A-Za-z]/.test(indexSrc),
-    "index.ts debe llamar a parseVaultCommand(...) en el hook prompt",
+    /\bexecuteVaultText\(\s*[A-Za-z]/.test(indexSrc),
+    "index.ts debe llamar a executeVaultText(texto, ...) en el hook prompt",
   );
   assert.ok(
-    /\brunVaultCommand\(\s*[A-Za-z]/.test(indexSrc),
-    "index.ts debe llamar a runVaultCommand(...) en el hook prompt",
+    !indexSrc.includes("parseVaultCommand("),
+    "index.ts no debe llamar a parseVaultCommand(...) directamente",
   );
   assert.ok(
-    /prompt\.text = await runVaultCommand\(/.test(indexSrc),
-    "el notice de runVaultCommand debe sustituir prompt.text antes de persistir",
+    !indexSrc.includes("runVaultCommand("),
+    "index.ts no debe llamar a runVaultCommand(...) directamente",
   );
   assert.ok(
-    /prompt\.text = "\[opencode-vault\] error: " \+ safeErrorMessage\(error\)/.test(indexSrc),
-    "un comando fallido debe sustituir prompt.text por un notice de error seguro",
+    /prompt\.text = notice/.test(indexSrc),
+    "el notice de executeVaultText debe sustituir prompt.text antes de persistir",
   );
+});
+
+test("index.ts no expone la URL de la UI ni su secreto de sesion", () => {
+  // La URL de la UI es una credencial (lleva el secreto de sesion en la
+  // query): el aviso del comando lleva TEXTO FIJO (lib/command.ts) y aqui la
+  // URL solo se captura para copiarla al portapapeles. Ni el notice ni
+  // ningun log la interpolan (mismo contrato estatico que el grep de
+  // verificacion: "UI en " y el literal de par clave/valor, prohibidos).
+  assert.ok(
+    !/"\[opencode-vault\] UI/.test(indexSrc),
+    "index.ts no debe construir el notice de la UI",
+  );
+  assert.ok(!indexSrc.includes("UI en "), "index.ts no debe interpolar la URL en un aviso");
+  assert.ok(!indexSrc.includes("token="), "index.ts no debe escribir el literal de la URL");
 });
 
 test("los 7 metodos RPC aparecen en rpc.ts y en index.ts", () => {

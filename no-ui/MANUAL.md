@@ -122,19 +122,33 @@ curl -H "Authorization: Bearer {{vault:github.value}}" https://api.example.com
 
 ### 2.5 La interfaz gráfica (solo variante con UI)
 
+La forma más cómoda:
+
+```text
+/vault ui
+```
+
+Arranca el servidor, abre el navegador y **copia la URL al portapapeles**. La
+dirección no aparece en el chat a propósito: contiene el token de acceso y quedaría
+en el historial de la sesión.
+
+Opciones: `/vault ui --port 18766` (puerto fijo) y `/vault ui --no-open` (no abrir
+el navegador).
+
+También puedes arrancarlo a mano:
+
 ```powershell
 cd "$env:USERPROFILE\.config\opencode"
 node plugins/opencode-vault/ui/server.ts --open
 ```
 
-Imprime una URL con token y abre el navegador:
+Imprime una URL con token en la terminal:
 
 ```text
 opencode-vault UI: http://127.0.0.1:<puerto>/?token=<aleatorio>
 ```
 
 Cada arranque genera puerto y token nuevos: la URL solo vale para esa ejecución.
-
 Desde la UI puedes listar, crear, editar, revelar/copiar, borrar, ver la auditoría
 y cambiar las opciones.
 
@@ -167,6 +181,9 @@ bóveda está vacía no se inyecta nada.
 | `note` | text | text |
 | `card` | holder, number, cvv, expiry | number |
 | `custom` | los que definas | — |
+
+Alias aceptados (sin distinguir mayúsculas ni tildes): `contraseña`/`contrasena`/`clave`,
+`tarjeta`, `nota`, `usuario`, `apikey`/`api-key`, `personalizado`.
 
 Nombres: `a-z 0-9 _ -`, hasta 64 caracteres, **empezando por letra o dígito**.
 

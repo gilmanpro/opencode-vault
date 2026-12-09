@@ -6,7 +6,9 @@
  * como mensaje del prompt. Lo intercepta el hook `prompt` del servidor
  * (index.ts) ANTES de la admision: sus edits son el input canonico persistido
  * (contrato Q3 de .tmp/vault-api-contract.md), asi que el texto del comando
- * —y el valor que lleve— jamas entra en la sesion ni llega al modelo.
+ * —y el valor que lleve— jamas entra en la sesion ni llega al modelo. Ambos
+ * adaptadores usan executeVaultText (la unica via de entrada), que absorbe
+ * parse y ejecucion y nunca lanza.
  *
  * Este modulo es PURO: no importa nada del host (ni el paquete de plugins de
  * OpenCode ni modulos de Node). Solo tipos y constantes de ./types.ts y la
@@ -33,12 +35,21 @@ export type VaultCommand =
   | { sub: "rm"; name: string }
   | { sub: "options"; redaction?: boolean; minRedactLength?: number }
   | { sub: "set"; name: string; type: VaultEntryType; fields: Record<string, string> }
-  | { sub: "get"; name: string; field?: string };
+  | { sub: "get"; name: string; field?: string }
+  | { sub: "ui"; port?: number; open: boolean };
 
 /** Dependencias del ejecutor: la boveda abierta y el copiador de portapapeles. */
 export interface CommandDeps {
   vault: Vault;
   copy(text: string): Promise<void>;
+  /**
+   * Arranca la UI local (servidor de ui/server.ts), abre el navegador y
+   * copia su URL al portapapeles. La URL es una credencial de sesion: este
+   * contrato NO la devuelve (el notice lleva texto fijo) ni la registra.
+   * Ausente en las instalaciones sin UI: el subcomando `ui` responde entonces
+   * con un error controlado.
+   */
+  startUi?: (opts: { port?: number; open: boolean }) => Promise<void>;
 }
 
 /** Limites del subcomando audit. */
@@ -80,8 +91,38 @@ function formatoCampo(): VaultError {
   );
 }
 
-function isEntryType(value: string): value is VaultEntryType {
-  return Object.prototype.hasOwnProperty.call(FIELDS, value);
+/**
+ * Alias de tipos de entrada, incluidos los espanoles. La clave se busca ya
+ * normalizada (minusculas y sin tildes), asi que "contrasena", "contrasena"
+ * con enye y "Contrasena" con tilde casan todas en la misma entrada.
+ */
+const TYPE_ALIASES: Readonly<Record<string, VaultEntryType>> = {
+  password: "password",
+  contrasena: "password",
+  clave: "password",
+  card: "card",
+  tarjeta: "card",
+  note: "note",
+  nota: "note",
+  login: "login",
+  usuario: "login",
+  api_key: "api_key",
+  apikey: "api_key",
+  "api-key": "api_key",
+  "api key": "api_key",
+  token: "token",
+  custom: "custom",
+  personalizado: "custom",
+};
+
+/**
+ * Normaliza un tipo tecleado a su tipo canonico, o null si no se conoce.
+ * Sin dependencias: minusculas + strip de diacriticos (NFD) antes de mirar
+ * el mapa de alias. No hace eco del texto tecleado en ningun mensaje.
+ */
+export function normalizeType(raw: string): VaultEntryType | null {
+  const key = raw.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
+  return Object.prototype.hasOwnProperty.call(TYPE_ALIASES, key) ? TYPE_ALIASES[key] : null;
 }
 
 /** Tipos de un unico campo (password, api_key, token, note): admiten atajo. */
@@ -165,11 +206,13 @@ function parseSet(rest: string[]): VaultCommand {
   if (rest.length < 2) throw syntaxError();
   const name = rest[0];
   if (!VAULT_NAME_RE.test(name)) throw nombreInvalido();
-  const type = rest[1];
-  if (!isEntryType(type)) {
+  const type = normalizeType(rest[1]);
+  if (type === null) {
     throw new VaultError(
       "CAMPO_INVALIDO",
-      "Tipo de entrada no soportado (validos: " + TYPE_LIST + ").",
+      "Tipo de entrada no soportado (validos: " +
+        TYPE_LIST +
+        "; alias: contrasena, clave, usuario, nota, tarjeta, personalizado, apikey).",
     );
   }
   return { sub: "set", name, type, fields: parseSetFields(type, rest.slice(2)) };
@@ -244,6 +287,40 @@ function parseOptions(rest: string[]): VaultCommand {
 }
 
 /**
+ * `ui [--port N] [--no-open]`: por defecto elige un puerto libre y abre el
+ * navegador. Ultima opcion repetida gana; cualquier otro token es error de
+ * sintaxis (sin eco de lo tecleado).
+ */
+function parseUi(rest: string[]): VaultCommand {
+  const cmd: { sub: "ui"; port?: number; open: boolean } = { sub: "ui", open: true };
+  let i = 0;
+  while (i < rest.length) {
+    const key = rest[i];
+    if (key === "--no-open") {
+      cmd.open = false;
+      i += 1;
+    } else if (key === "--port") {
+      const raw = rest[i + 1];
+      const value = raw !== undefined && /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+      if (!Number.isSafeInteger(value) || value < 0 || value > 65535) {
+        throw new VaultError(
+          "CAMPO_INVALIDO",
+          'El valor de "--port" debe ser un entero entre 0 y 65535.',
+        );
+      }
+      cmd.port = value;
+      i += 2;
+    } else {
+      throw new VaultError(
+        "CAMPO_INVALIDO",
+        "Sintaxis no valida para ui: usa /vault ui [--port N] [--no-open].",
+      );
+    }
+  }
+  return cmd;
+}
+
+/**
  * Parsea un comando /vault escrito en el prompt.
  *
  * Devuelve null si el texto (ya trim) no empieza por `/vault` seguido de
@@ -274,6 +351,7 @@ export function parseVaultCommand(text: string): VaultCommand | null {
   if (sub === "get") return parseGet(rest);
   if (sub === "set") return parseSet(rest);
   if (sub === "options") return parseOptions(rest);
+  if (sub === "ui") return parseUi(rest);
   throw syntaxError();
 }
 
@@ -290,7 +368,8 @@ export function formatHelp(): string {
     "  /vault get <nombre> [campo]     Copia el valor al portapapeles (sin mostrarlo)",
     "  /vault rm <nombre>              Elimina una entrada",
     "  /vault options [redaction on|off] [min <n>]",
-    "Tipos: password, api_key, token, login, note, card, custom.",
+    "  /vault ui [--port N] [--no-open]  UI local en el navegador (variante con UI)",
+    "Tipos: password (contrasena), api_key, token, login (usuario), note (nota), card (tarjeta), custom.",
     "Los valores no admiten espacios en este canal; para eso usa la TUI (/vault).",
   ].join("\n");
 }
@@ -381,6 +460,26 @@ async function runOptions(
 }
 
 /**
+ * Arranca la UI local (solo en instalaciones con UI). Sin deps.startUi lanza
+ * un error controlado de variante sin UI. El notice es TEXTO FIJO: la URL
+ * con su token de sesion es una credencial y viaja solo al portapapeles (lo
+ * copia el startUi del llamador), jamas al prompt persistido ni al modelo.
+ */
+async function runUi(
+  deps: CommandDeps,
+  cmd: { port?: number; open: boolean },
+): Promise<string> {
+  if (deps.startUi === undefined) {
+    throw new VaultError(
+      "BOVEDA_NO_INICIALIZADA",
+      "Esta instalacion no incluye la UI (variante sin UI).",
+    );
+  }
+  await deps.startUi({ port: cmd.port, open: cmd.open });
+  return "[opencode-vault] UI abierta en el navegador; si no se abrio, la URL esta en el portapapeles.";
+}
+
+/**
  * Ejecuta un comando parseado y devuelve el notice para el prompt.
  *
  * Los notices jamas contienen valores: el unico valor que sale de la boveda
@@ -405,5 +504,49 @@ export async function runVaultCommand(cmd: VaultCommand, deps: CommandDeps): Pro
       return runGet(deps, cmd.name, cmd.field);
     case "options":
       return runOptions(deps.vault, cmd);
+    case "ui":
+      return runUi(deps, cmd);
+  }
+}
+
+/**
+ * Mensaje seguro para el notice de error de un comando /vault fallido: solo
+ * pasan mensajes de VaultError (disenados sin valores ni eco de lo tecleado);
+ * cualquier otro error se resume en texto fijo para que nada pueda colarse
+ * en el prompt persistido.
+ */
+function mensajeSeguro(error: unknown): string {
+  if (error instanceof VaultError) return error.message;
+  return "No se pudo ejecutar el comando de la boveda.";
+}
+
+/**
+ * Punto UNICO de entrada de los adaptadores (hook prompt y comando del
+ * servidor de index.ts): parsea y ejecuta un `/vault ...` escrito como texto
+ * y devuelve el notice listo para sustituir el texto original.
+ *
+ * - Texto que no es un comando /vault -> null (el llamador lo trata como
+ *   prompt normal).
+ * - Cualquier fallo (sintaxis o ejecucion) -> "[opencode-vault] error: " +
+ *   mensajeSeguro(error).
+ * - NUNCA lanza: parse y ejecucion van tras su propio try/catch, asi que ni
+ *   un VaultError de sintaxis puede escapar hacia el host (regresion del 500
+ *   en /api/session/:id/command) ni un fallo de la boveda rompe el prompt.
+ */
+export async function executeVaultText(
+  text: string,
+  deps: CommandDeps,
+): Promise<string | null> {
+  let cmd: VaultCommand | null;
+  try {
+    cmd = parseVaultCommand(text);
+  } catch (error) {
+    return "[opencode-vault] error: " + mensajeSeguro(error);
+  }
+  if (cmd === null) return null;
+  try {
+    return await runVaultCommand(cmd, deps);
+  } catch (error) {
+    return "[opencode-vault] error: " + mensajeSeguro(error);
   }
 }

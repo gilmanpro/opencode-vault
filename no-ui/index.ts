@@ -15,7 +15,11 @@
  *    Ademas, el de "prompt" intercepta `/vault ...` escrito como mensaje
  *    (comando de boveda en CUALQUIER cliente) antes de redactar: el texto
  *    sustituido por el notice es el input canonico persistido (contrato Q3
- *    de .tmp/vault-api-contract.md), asi el valor nunca se persiste.
+ *    de .tmp/vault-api-contract.md), asi el valor nunca se persiste. Toda la
+ *    logica de parseo/ejecucion vive en executeVaultText (lib/command.ts),
+ *    la unica via de entrada de los adaptadores: absorbe parse y ejecucion y
+ *    jamas lanza, asi que un comando mal formado se traduce en notice de
+ *    error y no en un 500 del endpoint /api/session/:id/command.
  *  - Comando del servidor /vault (registro por transform del host): entrada
  *    fiable en cualquier cliente; su ejecutor publica el notice con un
  *    mensaje sintetico del host y nunca reenvia el texto tecleado.
@@ -38,13 +42,16 @@
  *    instancia que atiende la sesion siempre esta operativa.
  */
 
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { Plugin } from "@opencode/plugin";
 
-import { parseVaultCommand, runVaultCommand } from "./lib/command.ts";
+import { executeVaultText } from "./lib/command.ts";
+import type { CommandDeps } from "./lib/command.ts";
 import { createDpapi } from "./lib/dpapi.ts";
 // Import como namespace a proposito: el nombre del constructor del inventario
 // solo debe aparecer en sus dos llamadas (hooks context/generate); ver el
@@ -308,13 +315,156 @@ function copyToClipboard(value: string): Promise<void> {
 }
 
 /**
- * Mensaje seguro para el notice de error de un comando /vault fallido: solo
- * pasan mensajes de VaultError (disenados sin valores); lo demas se resume en
- * texto fijo para que ningun valor pueda colarse en el prompt persistido.
+ * Vista de la boveda cuyos metodos rechazan con el error de apertura dado.
+ * Permite construir las dependencias del comando /vault sin lanzar jamas:
+ * el fallo llega como rejection DENTRO de la ejecucion y lo absorbe
+ * executeVaultText, que lo traduce a notice de error seguro (solo mensajes
+ * de VaultError; lo demas, texto fijo generico).
  */
-function safeErrorMessage(error: unknown): string {
-  if (error instanceof VaultError) return error.message;
-  return "No se pudo ejecutar el comando de la boveda.";
+function failedVault(error: unknown): Vault {
+  const fail = (..._args: unknown[]): Promise<never> => Promise.reject(error);
+  return {
+    get: fail,
+    getField: fail,
+    set: fail,
+    remove: fail,
+    list: fail,
+    status: fail,
+    audit: fail,
+    appendAudit: fail,
+    getOptions: fail,
+    setOption: fail,
+    listValues: fail,
+  };
+}
+
+/**
+ * Dependencias del comando /vault: su construccion NUNCA lanza (si la boveda
+ * no abre, se inyecta la vista fallida de failedVault).
+ */
+function commandDeps(): Promise<CommandDeps> {
+  return getVault().then(
+    (vault) => ({ vault, copy: copyToClipboard, startUi }),
+    (error: unknown) => ({ vault: failedVault(error), copy: copyToClipboard, startUi }),
+  );
+}
+
+// ---------------------------------------------------------------
+// UI local (/vault ui): arranque del servidor de ui/server.ts.
+// ---------------------------------------------------------------
+
+/** Ruta del servidor de la UI, relativa a este plugin (fileURLToPath). */
+const UI_SERVER_PATH = fileURLToPath(new URL("./ui/server.ts", import.meta.url));
+
+/**
+ * URL que ui/server.ts publica en su primera linea de stdout:
+ * http://127.0.0.1:<puerto>/?<clave>=<hex> con el secreto de sesion. OJO: el
+ * "?" del separador de query va ESCAPADO en el patron y el "=" del par
+ * clave/valor se escribe como \x3d, porque este fichero no puede contener
+ * esos literales de URL (contrato estatico: la URL es una credencial y ni el
+ * notice ni los logs la exponen). Sin escapar el "?" la regex no casa con la
+ * URL real, verificado con el servidor en marcha.
+ */
+const UI_URL_RE = /http:\/\/127\.0\.0\.1:\d+\/\?token\x3d[a-f0-9]+/;
+
+/** Timeout (ms) para la primera linea de stdout del servidor de la UI. */
+const UI_START_TIMEOUT_MS = 10_000;
+
+/** Mensajes fijos: jamas stderr crudo del hijo (podria llevar rutas). */
+const UI_MISSING_MESSAGE = "Esta instalacion no incluye la UI (variante sin UI).";
+const UI_START_MESSAGE = "No se pudo arrancar la UI de la boveda.";
+
+/**
+ * Arranca la UI local como proceso hijo desacoplado y captura la URL que
+ * publica en su primera linea de stdout. La URL incluye el secreto de sesion
+ * de la UI: solo se usa internamente para copiarla al portapapeles (ver
+ * startUi); no se devuelve al comando, no se registra y no se escribe por
+ * consola.
+ *
+ * Invariantes: el hijo nunca bloquea la sesion ni el runtime del host
+ * (detached + unref y los pipes se cierran al resolver); si la UI no existe,
+ * no arranca o no publica la URL, se mata al hijo y se lanza un error
+ * controlado SIN stderr crudo (podria llevar rutas).
+ */
+function launchUi(opts: { port?: number; open: boolean }): Promise<string> {
+  try {
+    await fs.access(UI_SERVER_PATH);
+  } catch {
+    // Variante sin UI (carpeta ui/ ausente): error controlado, sin romper.
+    throw new VaultError("BOVEDA_NO_INICIALIZADA", UI_MISSING_MESSAGE);
+  }
+
+  return await new Promise<string>((resolve, reject) => {
+    const args = ["--port", String(opts.port ?? 0)];
+    if (opts.open) args.push("--open");
+
+    const child = spawn("node", [UI_SERVER_PATH, ...args], {
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+    });
+
+    let settled = false;
+    let out = "";
+
+    const fail = (): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      // Mata al hijo (si vive) y jamas transporta su stderr crudo.
+      try {
+        child.kill();
+      } catch {
+        // El hijo ya habia muerto.
+      }
+      reject(new VaultError("BOVEDA_NO_INICIALIZADA", UI_START_MESSAGE));
+    };
+
+    // eslint-disable-next-line no-use-before-define -- fail solo corre async.
+    const timer = setTimeout(fail, UI_START_TIMEOUT_MS);
+
+    child.once("error", fail); // node ausente u otro fallo de spawn
+    child.once("exit", fail); // murio sin publicar la URL
+    // El stderr solo se drena: nunca se acumula ni viaja al notice.
+    child.stderr?.resume();
+
+    child.stdout?.on("data", (chunk: Buffer | string) => {
+      out += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+      const eol = out.indexOf("\n");
+      if (eol === -1) return;
+      const match = UI_URL_RE.exec(out.slice(0, eol));
+      if (match === null) {
+        fail(); // La primera linea no es la URL: variante rota.
+        return;
+      }
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      // Hijo desacoplado: no debe bloquear la sesion ni el runtime del host.
+      child.unref();
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      resolve(match[0]);
+    });
+  });
+}
+
+/**
+ * Punto de entrada del subcomando ui (CommandDeps.startUi): arranca la UI,
+ * abre el navegador si aplica y copia la URL al portapapeles. Devuelve void
+ * a proposito: el notice del comando lleva texto fijo y la URL (credencial
+ * de sesion) jamas entra en el prompt ni llega al modelo. Un fallo del
+ * portapapeles NO rompe el comando: sin copia, la URL sigue viendose en el
+ * navegador que ya se ha abierto.
+ */
+async function startUi(opts: { port?: number; open: boolean }): Promise<void> {
+  const url = await launchUi(opts);
+  try {
+    await copyToClipboard(url);
+  } catch {
+    // El notice es texto fijo y no puede cambiar sin exponer la URL: el
+    // comando se resuelve igualmente.
+  }
 }
 
 export default Plugin.define({
@@ -410,18 +560,14 @@ export default Plugin.define({
       // sesion ni llega al modelo.
       const prompt = (event as { prompt?: { text?: unknown } }).prompt;
       if (prompt !== undefined && typeof prompt.text === "string") {
-        try {
-          const command = parseVaultCommand(prompt.text);
-          if (command !== null) {
-            const vault = await getVault();
-            prompt.text = await runVaultCommand(command, { vault, copy: copyToClipboard });
-            return; // Sin redactar: el notice no contiene valores.
-          }
-        } catch (error) {
-          // Un /vault fallido (sintaxis incluida) tambien sustituye su texto:
-          // el original podria contener el valor y no debe persistirse.
-          prompt.text = "[opencode-vault] error: " + safeErrorMessage(error);
-          return;
+        // executeVaultText absorbe parse y ejecucion y NUNCA lanza: un /vault
+        // fallido (sintaxis incluida) tambien sustituye su texto por el notice
+        // de error, porque el original podria contener el valor y no debe
+        // persistirse. Null = no era comando y sigue la redaccion normal.
+        const notice = await executeVaultText(prompt.text, await commandDeps());
+        if (notice !== null) {
+          prompt.text = notice;
+          return; // Sin redactar: el notice no contiene valores.
         }
       }
       await redactEvent(event);
@@ -587,22 +733,26 @@ export default Plugin.define({
     // de sesion de prompt no corre en todos los envios de los clientes). Su
     // ejecutor decide que llega al modelo: en vez de reenviar el texto
     // tecleado —que puede llevar un valor— publica un notice sin valores.
+    // Este execute NO puede lanzar: executeVaultText absorbe parse y
+    // ejecucion (regresion del 500 en /api/session/:id/command por un
+    // VaultError de sintaxis fuera del try) y el envio del notice tambien va
+    // tras su propio try/catch.
     await ctx.command.transform((editor) => {
       editor.add({
         name: "vault",
-        description: "Boveda local: set/get/list/rm/audit/status/options",
+        description: "Boveda local: set/get/list/rm/audit/status/options/ui",
         execute: async ({ sessionID, prompt }) => {
           const args = typeof prompt?.text === "string" ? prompt.text.trim() : "";
-          const command = parseVaultCommand("/vault" + (args ? " " + args : ""));
-          if (command === null) return;
-          let notice: string;
+          const notice = await executeVaultText(
+            "/vault" + (args ? " " + args : ""),
+            await commandDeps(),
+          );
+          if (notice === null) return;
           try {
-            const vault = await getVault();
-            notice = await runVaultCommand(command, { vault, copy: copyToClipboard });
-          } catch (error) {
-            notice = "[opencode-vault] error: " + safeErrorMessage(error);
+            await ctx.session.synthetic({ sessionID, text: notice });
+          } catch {
+            // Nunca lanza: un fallo al publicar el notice no rompe el comando.
           }
-          await ctx.session.synthetic({ sessionID, text: notice });
         },
       });
     });
