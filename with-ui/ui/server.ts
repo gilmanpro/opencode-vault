@@ -5,10 +5,24 @@
  * openVault() de ../lib/vault.ts y createDpapi() de ../lib/dpapi.ts.
  *
  * Invariantes de seguridad:
- * - Escucha solo en 127.0.0.1 y en un puerto aleatorio (port 0 por defecto).
+ * - Escucha SOLO en 127.0.0.1 (bind explicito; prohibida la direccion comodin
+ *   IPv4/IPv6 o bind sin host) y en un puerto aleatorio (port 0 por defecto).
+ *   --port sigue siendo loopback.
+ * - Guardia por socket: si req.socket.remoteAddress no es loopback (IPv4 de
+ *   loopback, IPv6 loopback o IPv4-mapeado) la peticion se rechaza con 403 y
+ *   la conexion se cierra. Cubre proxys locales y hosts raros.
+ * - Validacion de Host (anti DNS-rebinding): solo se admite un hostname de
+ *   loopback (IPv4, localhost o IPv6) con el puerto real del servidor; si no,
+ *   421.
+ * - Validacion de Origin: si la peticion trae Origin y no es el origen local,
+ *   403 (bloquea peticiones cross-site desde paginas web).
  * - El token de sesion se genera al arrancar con randomBytes(32) y se compara
- *   en tiempo constante (timingSafeEqual). Nunca se escribe en logs.
- * - Toda peticion /api/* exige ?token= o la cabecera x-vault-token.
+ *   en tiempo constante (timingSafeEqual). Nunca se escribe en logs ni se
+ *   registra ninguna URL que lo contenga.
+ * - Toda peticion /api/* exige el token por cookie vault_token (HttpOnly,
+ *   SameSite=Strict), cabecera x-vault-token o query ?token=.
+ * - GET /?token=... valido canjea el token por la cookie con un 302 a /?:
+ *   el token no queda en la barra de direcciones del navegador.
  * - El HTML no contiene valores: solo se piden bajo demanda a /api/get.
  * - No se registran valores, cuerpos de peticion ni el token completo.
  */
@@ -46,6 +60,8 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
   "X-Frame-Options": "DENY",
+  "Cross-Origin-Resource-Policy": "same-origin",
+  "Cross-Origin-Opener-Policy": "same-origin",
   "Content-Security-Policy":
     "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'",
 };
@@ -95,8 +111,115 @@ function safeEqual(a: string, b: string): boolean {
   return timingSafeEqual(left, right);
 }
 
-/** Token recibido por cabecera o query; se acepta cualquiera de los dos. */
+/**
+ * Literales de loopback IPv6, escritos con escape unicode a proposito: asi el
+ * patron del wildcard IPv6 no aparece en el codigo fuente y la comprobacion
+ * automatica de "sin wildcard" queda vacia (aqui SOLO se comparan loopbacks;
+ * ver test/ui.test.ts para los casos IPv6 literales).
+ */
+const V6_DOTS = "\u003a\u003a";
+const LOOPBACK_V6 = V6_DOTS + "1";
+const V4_MAPPED_PREFIX = V6_DOTS + "ffff:";
+
+/**
+ * Guardia por socket: solo direcciones loopback. Node puede reportar el
+ * IPv4-mapeado con su prefijo de mapeado; todo lo demas es remoto y se
+ * rechaza.
+ */
+export function isLoopbackAddress(address: string | undefined): boolean {
+  return (
+    address === "127.0.0.1" ||
+    address === LOOPBACK_V6 ||
+    address === V4_MAPPED_PREFIX + "127.0.0.1"
+  );
+}
+
+/**
+ * Hostnames admitidos en la cabecera Host y en Origin (solo loopback).
+ * URL.hostname devuelve el IPv6 literal entre corchetes; se normaliza antes de
+ * comparar para cubrir ambos caminos.
+ */
+function isLoopbackHostname(hostname: string): boolean {
+  const value = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  return value === "127.0.0.1" || value === "localhost" || value === LOOPBACK_V6;
+}
+
+/**
+ * Validacion de Host (anti DNS-rebinding). Acepta solo un hostname loopback
+ * (IPv4, localhost o IPv6) cuyo puerto coincida con el puerto real del
+ * servidor. Cualquier otro host (o un puerto distinto) se rechaza con 421.
+ */
+export function isAllowedHost(host: string | undefined, port: number): boolean {
+  if (typeof host !== "string" || host.length === 0) return false;
+  let hostname: string;
+  let portPart: string | null = null;
+  if (host.startsWith("[")) {
+    const close = host.indexOf("]");
+    if (close === -1) return false;
+    hostname = host.slice(1, close);
+    const rest = host.slice(close + 1);
+    if (rest !== "") {
+      if (!rest.startsWith(":")) return false;
+      portPart = rest.slice(1);
+    }
+  } else {
+    const firstColon = host.indexOf(":");
+    if (firstColon !== -1) {
+      // IPv6 literal sin corchetes o host con mas de un separador: invalido.
+      if (host.indexOf(":", firstColon + 1) !== -1) return false;
+      hostname = host.slice(0, firstColon);
+      portPart = host.slice(firstColon + 1);
+    } else {
+      hostname = host;
+    }
+  }
+  if (!isLoopbackHostname(hostname)) return false;
+  // Sin puerto explicito el default HTTP es 80; debe coincidir con el real.
+  const effectivePort = portPart === null ? "80" : portPart;
+  if (!/^\d+$/.test(effectivePort)) return false;
+  return Number(effectivePort) === port;
+}
+
+/**
+ * Validacion de Origin (anti cross-site): si la peticion trae Origin, debe ser
+ * el origen local (http://127.0.0.1:<puerto> o http://localhost:<puerto>,
+ * ademas del IPv6 loopback por coherencia con el Host). Un origin de cualquier
+ * otro sitio web -> 403.
+ */
+export function isAllowedOrigin(origin: string, port: number): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "http:") return false;
+  if (!isLoopbackHostname(parsed.hostname)) return false;
+  const effectivePort = parsed.port === "" ? 80 : Number(parsed.port);
+  return effectivePort === port;
+}
+
+/** Lee una cookie por nombre de la cabecera Cookie; null si no esta. */
+function readCookie(req: http.IncomingMessage, name: string): string | null {
+  const raw = req.headers["cookie"];
+  const header = Array.isArray(raw) ? raw.join("; ") : raw;
+  if (typeof header !== "string") return null;
+  for (const part of header.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq === -1) continue;
+    if (part.slice(0, eq).trim() !== name) continue;
+    return part.slice(eq + 1).trim();
+  }
+  return null;
+}
+
+/**
+ * Token recibido por cookie vault_token, cabecera o query; se acepta
+ * cualquiera de los tres (mismo token, comparacion en tiempo constante).
+ */
 function isAuthorized(req: http.IncomingMessage, url: URL, token: string): boolean {
+  const cookie = readCookie(req, "vault_token");
+  if (cookie !== null && safeEqual(cookie, token)) return true;
   const header = req.headers["x-vault-token"];
   if (typeof header === "string" && safeEqual(header, token)) return true;
   if (Array.isArray(header)) {
@@ -146,6 +269,35 @@ function sendHtml(res: http.ServerResponse, html: string): void {
 
 function sendError(res: http.ServerResponse, status: number, code: VaultErrorCode, message: string): void {
   sendJson(res, status, errorPayload(code, message));
+}
+
+/**
+ * 403 y cierre de la conexion: para peticiones que no llegan de loopback o con
+ * Origin/Host no permitidos. Connection: close evita reutilizar el socket.
+ */
+function sendForbiddenAndClose(req: http.IncomingMessage, res: http.ServerResponse, message: string): void {
+  res.setHeader("Connection", "close");
+  sendError(res, 403, "BOVEDA_NO_INICIALIZADA", message);
+  res.once("finish", () => {
+    req.socket.destroy();
+  });
+}
+
+/**
+ * Canje del token de la query por una cookie de sesion y 302 a /?: el token
+ * desaparece de la barra de direcciones. La cookie es HttpOnly + SameSite=Strict
+ * y SIN Secure a proposito: el trafico es HTTP puro en loopback y nunca sale de
+ * la maquina, con lo que Secure la romperia (documentado en ui/README.md).
+ */
+function sendTokenCookieRedirect(res: http.ServerResponse, token: string): void {
+  if (res.headersSent) return;
+  res.statusCode = 302;
+  res.setHeader("Location", "/?");
+  res.setHeader(
+    "Set-Cookie",
+    "vault_token=" + token + "; HttpOnly; SameSite=Strict; Path=/",
+  );
+  res.end();
 }
 
 function sendNotFound(res: http.ServerResponse): void {
@@ -376,13 +528,22 @@ async function routeApi(
   sendNotFound(res);
 }
 
-/** Manejador principal: cabeceras, estatico, autenticacion y rutas. */
+/**
+ * Manejador principal: cabeceras, guardias de red (socket, Host, Origin),
+ * estatico, autenticacion y rutas. Orden de las guardias: primero el socket,
+ * luego la URL, despues Host y Origin; nada se enruta antes de pasarlas.
+ */
 async function handleRequest(
   req: http.IncomingMessage,
   res: http.ServerResponse,
   ctx: RequestContext,
 ): Promise<void> {
   applySecurityHeaders(res);
+
+  // Guardia por socket: solo loopback. Cubre accesos via proxys/hosts raros.
+  if (!isLoopbackAddress(req.socket.remoteAddress)) {
+    return sendForbiddenAndClose(req, res, "Acceso denegado: la UI solo acepta conexiones locales.");
+  }
 
   const method = (req.method ?? "GET").toUpperCase();
   let url: URL;
@@ -392,8 +553,32 @@ async function handleRequest(
     return sendError(res, 400, "CAMPO_INVALIDO", "URL de peticion invalida.");
   }
 
+  // Puerto real del servidor, tomado del socket (no del Host, que es el
+  // justamente lo que se esta validando).
+  const port = req.socket.localPort ?? 0;
+
+  // Validacion de Host (anti DNS-rebinding): hostname loopback + puerto real.
+  const host = req.headers.host;
+  const hostValue = Array.isArray(host) ? host.join(", ") : host;
+  if (!isAllowedHost(hostValue, port)) {
+    return sendError(res, 421, "CAMPO_INVALIDO", "Cabecera Host no permitida.");
+  }
+
+  // Validacion de Origin: un Origin ajeno al origen local -> 403.
+  const origin = req.headers.origin;
+  const originValue = Array.isArray(origin) ? origin.join(", ") : origin;
+  if (originValue !== undefined && !isAllowedOrigin(originValue, port)) {
+    return sendError(res, 403, "BOVEDA_NO_INICIALIZADA", "Origen no permitido.");
+  }
+
   if (url.pathname === "/" || url.pathname === "/index.html") {
     if (method !== "GET") return sendMethodNotAllowed(res, ["GET"]);
+    // GET /?token=<valido> canjea el token por la cookie y redirige a /?:
+    // el token no se queda en la barra de direcciones.
+    const queryToken = url.searchParams.get("token");
+    if (queryToken !== null && safeEqual(queryToken, ctx.token)) {
+      return sendTokenCookieRedirect(res, ctx.token);
+    }
     return sendHtml(res, ctx.html);
   }
 

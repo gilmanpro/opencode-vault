@@ -191,6 +191,27 @@ Nombres: `a-z 0-9 _ -`, hasta 64 caracteres, **empezando por letra o dígito**.
 
 ## 5. Seguridad
 
+### 5.0 La UI solo existe en tu equipo
+
+El servidor de la UI escucha **exclusivamente en `127.0.0.1`** y aplica cuatro
+defensas adicionales:
+
+| Defensa | Qué hace |
+|---|---|
+| Bind loopback | Solo acepta conexiones del propio equipo; desde tu LAN o internet la conexión se rechaza. |
+| Guardia por socket | Rechaza (403) cualquier petición cuya IP de origen no sea loopback. |
+| Validación de `Host` | 421 si el host no es `127.0.0.1`/`localhost` con el puerto real (anti DNS-rebinding). |
+| Validación de `Origin` | 403 si la petición viene de otra web. |
+
+El token se canjea al abrir: `/?token=…` responde 302 a `/?` y lo guarda en una
+cookie `HttpOnly; SameSite=Strict` (sin `Secure` porque es HTTP local; `Secure`
+la rompería). Así deja de estar en la barra de direcciones y no se guarda en
+`localStorage`.
+
+**Nota de tu entorno**: el Firewall de Windows puede estar desactivado; aunque esta
+UI está atada a loopback, conviene activarlo para el resto de servicios.
+
+
 **Qué protege**
 
 - Cifrado en reposo con DPAPI (`CurrentUser`) en `~/.config/opencode/.vault/vault.enc`.

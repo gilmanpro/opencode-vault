@@ -274,16 +274,33 @@ function toErrorData(error: unknown): { code: VaultErrorCode; message: string } 
 }
 
 /**
- * Copia un valor al portapapeles con PowerShell Set-Clipboard.
+ * Copia un valor al portapapeles con PowerShell Set-Clipboard y VERIFICA la
+ * copia leyendola de vuelta (Get-Clipboard -Raw, comparacion exacta y sensible
+ * a mayusculas) dentro del mismo hijo. Si la verificacion no coincide,
+ * reintenta UNA vez y, si vuelve a fallar, lanza el error controlado: sin
+ * esta comprobacion, un portapapeles ocupado o roto dejaba el valor antiguo
+ * sin que nadie lo notara.
  *
  * El valor viaja SIEMPRE por stdin (nunca por argv: la linea de comandos es
  * visible en la lista de procesos). Cualquier fallo se traduce a un
- * VaultError de mensaje fijo: el error crudo del hijo jamas se propaga, para
- * que ni su stderr ni el valor puedan viajar juntos. El codigo reutiliza
- * BOVEDA_NO_INICIALIZADA porque no hay codigo propio para el portapapeles y
- * no se amplia el catalogo de lib/types.ts fuera de este alcance.
+ * VaultError de mensaje fijo: el error crudo del hijo jamas se propaga y el
+ * valor jamas aparece en ningun mensaje (tampoco en el de error). El codigo
+ * reutiliza BOVEDA_NO_INICIALIZADA porque no hay codigo propio para el
+ * portapapeles y no se amplia el catalogo de lib/types.ts fuera de este
+ * alcance.
  */
-function copyToClipboard(value: string): Promise<void> {
+async function copyToClipboard(value: string): Promise<void> {
+  try {
+    await copyOnce(value);
+  } catch {
+    // Un unico reintento ante un fallo de la copia o de su verificacion; si
+    // vuelve a fallar, sube el error controlado (mensaje fijo, sin valor).
+    await copyOnce(value);
+  }
+}
+
+/** Un intento de copia al portapapeles con su verificacion por lectura de vuelta. */
+function copyOnce(value: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = execFile(
       "powershell.exe",
@@ -291,7 +308,7 @@ function copyToClipboard(value: string): Promise<void> {
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        "$v=[Console]::In.ReadToEnd(); Set-Clipboard -Value $v",
+        "$v=[Console]::In.ReadToEnd(); Set-Clipboard -Value $v; if ((Get-Clipboard -Raw) -cne $v) { exit 1 }",
       ],
       { windowsHide: true, timeout: 20000, maxBuffer: 1024 * 1024 },
       (error) => {
@@ -370,23 +387,28 @@ const UI_URL_RE = /http:\/\/127\.0\.0\.1:\d+\/\?token\x3d[a-f0-9]+/;
 /** Timeout (ms) para la primera linea de stdout del servidor de la UI. */
 const UI_START_TIMEOUT_MS = 10_000;
 
+/** Timeout (ms) para saber si PowerShell ha podido lanzar el navegador. */
+const UI_OPEN_TIMEOUT_MS = 10_000;
+
 /** Mensajes fijos: jamas stderr crudo del hijo (podria llevar rutas). */
 const UI_MISSING_MESSAGE = "Esta instalacion no incluye la UI (variante sin UI).";
 const UI_START_MESSAGE = "No se pudo arrancar la UI de la boveda.";
 
 /**
  * Arranca la UI local como proceso hijo desacoplado y captura la URL que
- * publica en su primera linea de stdout. La URL incluye el secreto de sesion
- * de la UI: solo se usa internamente para copiarla al portapapeles (ver
- * startUi); no se devuelve al comando, no se registra y no se escribe por
- * consola.
+ * publica en su primera linea de stdout. El hijo SOLO arranca el servidor
+ * (--port N): abrir el navegador le corresponde al proceso del plugin (ver
+ * openInBrowser), donde el resultado es observable. La URL incluye el
+ * secreto de sesion de la UI: solo se usa internamente para abrirla en el
+ * navegador y copiarla al portapapeles (ver startUi); no se devuelve al
+ * comando, no se registra y no se escribe por consola.
  *
  * Invariantes: el hijo nunca bloquea la sesion ni el runtime del host
  * (detached + unref y los pipes se cierran al resolver); si la UI no existe,
  * no arranca o no publica la URL, se mata al hijo y se lanza un error
  * controlado SIN stderr crudo (podria llevar rutas).
  */
-function launchUi(opts: { port?: number; open: boolean }): Promise<string> {
+async function launchUi(opts: { port?: number }): Promise<string> {
   try {
     await fs.access(UI_SERVER_PATH);
   } catch {
@@ -396,7 +418,6 @@ function launchUi(opts: { port?: number; open: boolean }): Promise<string> {
 
   return await new Promise<string>((resolve, reject) => {
     const args = ["--port", String(opts.port ?? 0)];
-    if (opts.open) args.push("--open");
 
     const child = spawn("node", [UI_SERVER_PATH, ...args], {
       detached: true,
@@ -450,21 +471,78 @@ function launchUi(opts: { port?: number; open: boolean }): Promise<string> {
 }
 
 /**
- * Punto de entrada del subcomando ui (CommandDeps.startUi): arranca la UI,
- * abre el navegador si aplica y copia la URL al portapapeles. Devuelve void
- * a proposito: el notice del comando lleva texto fijo y la URL (credencial
- * de sesion) jamas entra en el prompt ni llega al modelo. Un fallo del
- * portapapeles NO rompe el comando: sin copia, la URL sigue viendose en el
- * navegador que ya se ha abierto.
+ * Abre la URL en el navegador del usuario DESDE el proceso del plugin (no
+ * desde el hijo de la UI): aqui el resultado es observable y el notice puede
+ * describir lo que de verdad ha pasado. La URL viaja como variable de
+ * entorno del hijo (OPENCODE_VAULT_UI_URL), nunca por argv (la linea de
+ * comandos es visible en la lista de procesos) y nunca se escribe en ningun
+ * log.
+ *
+ * Devuelve true solo si PowerShell termina con codigo 0 (Start-Process ha
+ * lanzado el visor de la URL); false ante cualquier fallo (PowerShell
+ * ausente, error de spawn o de lanzamiento). Desacoplado (detached + unref):
+ * jamas bloquea la sesion ni el runtime del host.
  */
-async function startUi(opts: { port?: number; open: boolean }): Promise<void> {
-  const url = await launchUi(opts);
+function openInBrowser(url: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (ok: boolean): void => {
+      if (settled) return;
+      settled = true;
+      if (timer !== undefined) clearTimeout(timer);
+      resolve(ok);
+    };
+    try {
+      const child = spawn(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          "Start-Process $env:OPENCODE_VAULT_UI_URL",
+        ],
+        {
+          env: { ...process.env, OPENCODE_VAULT_UI_URL: url },
+          detached: true,
+          stdio: "ignore",
+          windowsHide: true,
+        },
+      );
+      timer = setTimeout(() => finish(false), UI_OPEN_TIMEOUT_MS);
+      child.once("error", () => finish(false)); // powershell ausente u otro fallo de spawn
+      child.once("exit", (code) => finish(code === 0));
+      // Hijo desacoplado: no debe bloquear la sesion ni el runtime del host.
+      child.unref();
+    } catch {
+      finish(false);
+    }
+  });
+}
+
+/**
+ * Punto de entrada del subcomando ui (CommandDeps.startUi): arranca la UI,
+ * abre el navegador si aplica y copia la URL al portapapeles (con
+ * verificacion). Devuelve lo que de verdad ha ocurrido ({opened, copied}) a
+ * proposito: el notice lo compone runUi (lib/command.ts) con texto fijo
+ * segun el resultado y la URL (credencial de sesion) jamas entra en el
+ * prompt ni llega al modelo. Un fallo del navegador o del portapapeles NO
+ * rompe el comando: queda reflejado en el resultado.
+ */
+async function startUi(opts: { port?: number; open: boolean }): Promise<{
+  opened: boolean;
+  copied: boolean;
+}> {
+  const url = await launchUi({ port: opts.port });
+  const opened = opts.open ? await openInBrowser(url) : false;
+  let copied = false;
   try {
     await copyToClipboard(url);
+    copied = true;
   } catch {
-    // El notice es texto fijo y no puede cambiar sin exponer la URL: el
-    // comando se resuelve igualmente.
+    // Sin copia verificada, copied queda en false y el notice lo reflejara.
   }
+  return { opened, copied };
 }
 
 export default Plugin.define({

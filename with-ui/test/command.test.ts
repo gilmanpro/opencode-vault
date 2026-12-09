@@ -718,31 +718,55 @@ test("run: ui sin startUi lanza el error controlado de variante sin UI", async (
   assert.equal(error.message, "Esta instalacion no incluye la UI (variante sin UI).");
 });
 
-/** Notice fijo de ui: jamas lleva URL ni secreto de sesion. */
-const UI_NOTICE =
-  "[opencode-vault] UI abierta en el navegador; si no se abrio, la URL esta en el portapapeles.";
+/** Notices fijos de ui segun {opened, copied}: jamas llevan URL ni secreto. */
+const UI_NOTICES: Array<[{ opened: boolean; copied: boolean }, string]> = [
+  [
+    { opened: true, copied: true },
+    "[opencode-vault] UI abierta y URL copiada al portapapeles.",
+  ],
+  [
+    { opened: false, copied: true },
+    "[opencode-vault] UI en marcha; URL copiada al portapapeles.",
+  ],
+  [
+    { opened: true, copied: false },
+    "[opencode-vault] UI abierta en el navegador.",
+  ],
+  [
+    { opened: false, copied: false },
+    "[opencode-vault] UI en marcha, pero no se pudo abrir el navegador ni copiar la URL; arrancala a mano.",
+  ],
+];
 
-test("run: ui con startUi resuelve con notice fijo (sin URL ni token)", async () => {
+test("run: ui compone el notice segun opened/copied (4 casos, sin URL ni token)", async () => {
+  for (const [resultado, esperado] of UI_NOTICES) {
+    const { deps } = makeHarness();
+    const conUi: CommandDeps = { ...deps, startUi: async () => resultado };
+    const nota = await runVaultCommand({ sub: "ui", open: true }, conUi);
+    assert.equal(nota, esperado, "notice inesperado para " + JSON.stringify(resultado));
+    assert.ok(!nota.includes("http://"), "el notice no debe contener la URL");
+    assert.ok(!nota.includes("token"), "el notice no debe contener el secreto de sesion");
+    assert.ok(!nota.includes(SECRETO), "el notice no debe contener valores");
+  }
+});
+
+test("run: ui pasa port y open tal cual a startUi", async () => {
   const llamadas: Array<{ port?: number; open: boolean }> = [];
   const { deps } = makeHarness();
   const conUi: CommandDeps = {
     ...deps,
     startUi: async (opts) => {
       llamadas.push(opts);
+      return { opened: opts.open, copied: true };
     },
   };
 
-  const nota = await runVaultCommand({ sub: "ui", port: 8080, open: false }, conUi);
-  assert.equal(nota, UI_NOTICE);
-  assert.ok(!nota.includes("token="), "el notice no debe contener el secreto de sesion");
-  assert.ok(!nota.includes("http://"), "el notice no debe contener la URL");
-  assert.deepEqual(llamadas, [{ port: 8080, open: false }]);
-
-  const defecto = await runVaultCommand({ sub: "ui", open: true }, conUi);
-  assert.equal(defecto, UI_NOTICE);
-  assert.ok(!defecto.includes("token="), "el notice no debe contener el secreto de sesion");
-  assert.ok(!defecto.includes("http://"), "el notice no debe contener la URL");
-  assert.deepEqual(llamadas[1], { port: undefined, open: true });
+  await runVaultCommand({ sub: "ui", port: 8080, open: false }, conUi);
+  await runVaultCommand({ sub: "ui", open: true }, conUi);
+  assert.deepEqual(llamadas, [
+    { port: 8080, open: false },
+    { port: undefined, open: true },
+  ]);
 });
 
 test("executeVaultText: un fallo de startUi se traduce en notice de error sin URL", async () => {
@@ -755,7 +779,7 @@ test("executeVaultText: un fallo de startUi se traduce en notice de error sin UR
   };
   const nota = await executeVaultText("/vault ui", falla);
   assert.equal(nota, "[opencode-vault] error: No se pudo arrancar la UI de la boveda.");
-  assert.ok(!nota.includes("token="), "el notice no debe contener el secreto de sesion");
+  assert.ok(!nota.includes("token"), "el notice no debe contener el secreto de sesion");
   assert.ok(!nota.includes("http://"), "el notice no debe contener la URL");
 });
 

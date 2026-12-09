@@ -38,18 +38,27 @@ export type VaultCommand =
   | { sub: "get"; name: string; field?: string }
   | { sub: "ui"; port?: number; open: boolean };
 
+/** Resultado real del arranque de la UI: lo unico que el notice puede afirmar. */
+export interface UiOutcome {
+  /** true solo si el navegador se ha abierto de verdad. */
+  opened: boolean;
+  /** true solo si la URL ha quedado copiada y verificada en el portapapeles. */
+  copied: boolean;
+}
+
 /** Dependencias del ejecutor: la boveda abierta y el copiador de portapapeles. */
 export interface CommandDeps {
   vault: Vault;
   copy(text: string): Promise<void>;
   /**
    * Arranca la UI local (servidor de ui/server.ts), abre el navegador y
-   * copia su URL al portapapeles. La URL es una credencial de sesion: este
-   * contrato NO la devuelve (el notice lleva texto fijo) ni la registra.
-   * Ausente en las instalaciones sin UI: el subcomando `ui` responde entonces
-   * con un error controlado.
+   * copia su URL al portapapeles, y devuelve lo que de verdad ha ocurrido
+   * ({opened, copied}) para que el notice nunca mienta. La URL es una
+   * credencial de sesion: este contrato NO la devuelve (el notice lleva
+   * texto fijo) ni la registra. Ausente en las instalaciones sin UI: el
+   * subcomando `ui` responde entonces con un error controlado.
    */
-  startUi?: (opts: { port?: number; open: boolean }) => Promise<void>;
+  startUi?: (opts: { port?: number; open: boolean }) => Promise<UiOutcome>;
 }
 
 /** Limites del subcomando audit. */
@@ -460,10 +469,24 @@ async function runOptions(
 }
 
 /**
- * Arranca la UI local (solo en instalaciones con UI). Sin deps.startUi lanza
- * un error controlado de variante sin UI. El notice es TEXTO FIJO: la URL
- * con su token de sesion es una credencial y viaja solo al portapapeles (lo
- * copia el startUi del llamador), jamas al prompt persistido ni al modelo.
+ * Notices fijos de ui segun el resultado {opened, copied}. Son texto fijo:
+ * la URL con su secreto de sesion es una credencial y jamas entra en el
+ * prompt persistido ni llega al modelo.
+ */
+const UI_NOTICE_AMBOS = "[opencode-vault] UI abierta y URL copiada al portapapeles.";
+const UI_NOTICE_COPIADA = "[opencode-vault] UI en marcha; URL copiada al portapapeles.";
+const UI_NOTICE_ABIERTA = "[opencode-vault] UI abierta en el navegador.";
+const UI_NOTICE_NINGUNO =
+  "[opencode-vault] UI en marcha, pero no se pudo abrir el navegador ni copiar la URL; arrancala a mano.";
+
+/**
+ * Arranca la UI local (solo en instalaciones con UI) y compone un notice
+ * HONESTO segun lo que de verdad ha ocurrido: si el navegador se abrio y si
+ * la URL quedo copiada y verificada en el portapapeles. Sin deps.startUi
+ * lanza el error controlado de variante sin UI; si startUi falla, devuelve
+ * el notice de error controlado (tambien sin URL). La URL viaja solo al
+ * navegador y al portapapeles (lo gestiona el startUi del llamador), jamas
+ * al prompt persistido ni al modelo.
  */
 async function runUi(
   deps: CommandDeps,
@@ -475,8 +498,16 @@ async function runUi(
       "Esta instalacion no incluye la UI (variante sin UI).",
     );
   }
-  await deps.startUi({ port: cmd.port, open: cmd.open });
-  return "[opencode-vault] UI abierta en el navegador; si no se abrio, la URL esta en el portapapeles.";
+  let outcome: UiOutcome;
+  try {
+    outcome = await deps.startUi({ port: cmd.port, open: cmd.open });
+  } catch (error) {
+    return "[opencode-vault] error: " + mensajeSeguro(error);
+  }
+  if (outcome.opened && outcome.copied) return UI_NOTICE_AMBOS;
+  if (outcome.copied) return UI_NOTICE_COPIADA;
+  if (outcome.opened) return UI_NOTICE_ABIERTA;
+  return UI_NOTICE_NINGUNO;
 }
 
 /**

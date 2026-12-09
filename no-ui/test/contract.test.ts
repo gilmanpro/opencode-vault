@@ -87,6 +87,25 @@ test("index.ts no expone la URL de la UI ni su secreto de sesion", () => {
   assert.ok(!indexSrc.includes("token="), "index.ts no debe escribir el literal de la URL");
 });
 
+test("index.ts no interpola la URL de la UI en el texto del notice", () => {
+  // Regresion (el aviso de /vault ui mentia): el notice de la UI lo compone
+  // runUi en lib/command.ts como texto fijo segun {opened, copied}; aqui la
+  // URL capturada solo viaja al navegador (variable de entorno del hijo) y al
+  // portapapeles, nunca al texto de ningun aviso ni log.
+  assert.ok(
+    !indexSrc.includes("${url}"),
+    "index.ts no debe interpolar la URL en ningun texto",
+  );
+  assert.ok(
+    !/url\s*\+|\+\s*url\b/.test(indexSrc),
+    "index.ts no debe concatenar la URL en ningun texto",
+  );
+  assert.ok(
+    !/"\[opencode-vault\]/.test(indexSrc),
+    "index.ts no debe componer notices [opencode-vault] (eso vive en lib/command.ts)",
+  );
+});
+
 test("los 7 metodos RPC aparecen en rpc.ts y en index.ts", () => {
   for (const method of RPC_METHODS) {
     const declared = new RegExp("\\b" + method + "\\s*:\\s*\\{").test(rpcSrc);

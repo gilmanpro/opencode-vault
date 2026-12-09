@@ -9,9 +9,17 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
+import http from "node:http";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { MAX_BODY_BYTES, SECURITY_HEADERS, startUiServer } from "../ui/server.ts";
+import {
+  MAX_BODY_BYTES,
+  SECURITY_HEADERS,
+  isAllowedHost,
+  isAllowedOrigin,
+  isLoopbackAddress,
+  startUiServer,
+} from "../ui/server.ts";
 import type { UiServer } from "../ui/server.ts";
 import type { VaultCryptoLike } from "../lib/vault.ts";
 
@@ -258,4 +266,212 @@ test("options GET/POST valida y persiste", async () => {
   assert.equal(invalid.status, 400);
   const invalidBody = (await invalid.json()) as { error: { code: string } };
   assert.equal(invalidBody.error.code, "CAMPO_INVALIDO");
+});
+
+// ---------------------------------------------------------------------------
+// Endurecimiento "solo esta maquina": socket loopback, Host, Origin y cookie.
+// ---------------------------------------------------------------------------
+
+/** Peticion cruda por node:http para poder forzar cabeceras Host/Origin. */
+function rawRequest(
+  path: string,
+  headers: Record<string, string>,
+): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }> {
+  return new Promise((resolve, reject) => {
+    const request = http.request(
+      { host: "127.0.0.1", port: ui.port, path, method: "GET", headers },
+      (response) => {
+        const chunks: Buffer[] = [];
+        response.on("data", (chunk: Buffer) => chunks.push(chunk));
+        response.on("end", () => {
+          resolve({
+            status: response.statusCode ?? 0,
+            headers: response.headers,
+            body: Buffer.concat(chunks).toString("utf8"),
+          });
+        });
+      },
+    );
+    request.on("error", reject);
+    request.end();
+  });
+}
+
+test("guardia por socket: isLoopbackAddress solo admite loopback", () => {
+  assert.ok(isLoopbackAddress("127.0.0.1"));
+  assert.ok(isLoopbackAddress("::1"));
+  assert.ok(isLoopbackAddress("::ffff:127.0.0.1"));
+  assert.ok(!isLoopbackAddress("192.168.1.10"));
+  assert.ok(!isLoopbackAddress("::ffff:192.168.1.10"));
+  assert.ok(!isLoopbackAddress("10.0.0.5"));
+  assert.ok(!isLoopbackAddress(""));
+  assert.ok(!isLoopbackAddress(undefined));
+});
+
+test("Host no loopback o con puerto ajeno -> 421/403 (anti DNS-rebinding)", async () => {
+  const evilHost = await rawRequest("/api/status", {
+    Host: "evil.example",
+    "x-vault-token": ui.token,
+  });
+  assert.ok(evilHost.status === 421 || evilHost.status === 403, "Host evil: " + evilHost.status);
+
+  const wrongPort = await rawRequest("/api/status", {
+    Host: "127.0.0.1:1",
+    "x-vault-token": ui.token,
+  });
+  assert.ok(wrongPort.status === 421 || wrongPort.status === 403, "puerto ajeno: " + wrongPort.status);
+
+  const multiHost = await rawRequest("/api/status", {
+    Host: "127.0.0.1:" + String(ui.port) + ", evil.example",
+    "x-vault-token": ui.token,
+  });
+  assert.ok(multiHost.status === 421 || multiHost.status === 403, "Host multiple: " + multiHost.status);
+
+  const ipv6WrongPort = await rawRequest("/api/status", {
+    Host: "[::1]:1",
+    "x-vault-token": ui.token,
+  });
+  assert.ok(ipv6WrongPort.status === 421 || ipv6WrongPort.status === 403, "[::1]:1: " + ipv6WrongPort.status);
+
+  // El Host legitimo sigue funcionando (loopback + puerto real).
+  const good = await rawRequest("/api/status", {
+    Host: "127.0.0.1:" + String(ui.port),
+    "x-vault-token": ui.token,
+  });
+  assert.equal(good.status, 200);
+
+  const goodName = await rawRequest("/api/status", {
+    Host: "localhost:" + String(ui.port),
+    "x-vault-token": ui.token,
+  });
+  assert.equal(goodName.status, 200);
+});
+
+test("isAllowedHost exige hostname loopback y puerto real", () => {
+  const port = 45123;
+  assert.ok(isAllowedHost("127.0.0.1:" + String(port), port));
+  assert.ok(isAllowedHost("localhost:" + String(port), port));
+  assert.ok(isAllowedHost("[::1]:" + String(port), port));
+  assert.ok(isAllowedHost("LOCALHOST:" + String(port), port));
+  assert.ok(isAllowedHost("127.0.0.1:80", 80));
+  assert.ok(!isAllowedHost("evil.example:" + String(port), port));
+  assert.ok(!isAllowedHost("127.0.0.1.evil.example:" + String(port), port));
+  assert.ok(!isAllowedHost("127.0.0.1:1", port));
+  assert.ok(!isAllowedHost("127.0.0.1", port));
+  assert.ok(!isAllowedHost("127.0.0.1:", port));
+  assert.ok(!isAllowedHost("::1:" + String(port), port));
+  assert.ok(!isAllowedHost(undefined, port));
+  assert.ok(!isAllowedHost("", port));
+});
+
+test("Origin cross-site -> 403 (bloquea paginas web ajenas)", async () => {
+  const evil = await rawRequest("/api/status", {
+    Host: "127.0.0.1:" + String(ui.port),
+    Origin: "https://evil.example",
+    "x-vault-token": ui.token,
+  });
+  assert.equal(evil.status, 403);
+
+  const evilSamePort = await rawRequest("/api/status", {
+    Host: "127.0.0.1:" + String(ui.port),
+    Origin: "http://evil.example:" + String(ui.port),
+    "x-vault-token": ui.token,
+  });
+  assert.equal(evilSamePort.status, 403);
+
+  // El origen local es aceptado.
+  const local = await rawRequest("/api/status", {
+    Host: "127.0.0.1:" + String(ui.port),
+    Origin: "http://127.0.0.1:" + String(ui.port),
+    "x-vault-token": ui.token,
+  });
+  assert.equal(local.status, 200);
+});
+
+test("isAllowedOrigin solo admite el origen local", () => {
+  const port = 45123;
+  assert.ok(isAllowedOrigin("http://127.0.0.1:" + String(port), port));
+  assert.ok(isAllowedOrigin("http://localhost:" + String(port), port));
+  assert.ok(isAllowedOrigin("http://[::1]:" + String(port), port));
+  assert.ok(!isAllowedOrigin("https://127.0.0.1:" + String(port), port));
+  assert.ok(!isAllowedOrigin("http://127.0.0.1:1", port));
+  assert.ok(!isAllowedOrigin("https://evil.example", port));
+  assert.ok(!isAllowedOrigin("http://evil.example:" + String(port), port));
+  assert.ok(!isAllowedOrigin("null", port));
+  assert.ok(!isAllowedOrigin("", port));
+});
+
+test("GET /?token=valido -> 302 + cookie HttpOnly SameSite=Strict y la cookie autentica", async () => {
+  const response = await fetch(baseUrl() + "/?token=" + ui.token, { redirect: "manual" });
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.get("location"), "/?");
+
+  const cookie = response.headers.get("set-cookie") ?? "";
+  assert.ok(cookie.includes("vault_token=" + ui.token), "falta la cookie vault_token");
+  assert.ok(/;\s*HttpOnly/i.test(cookie), "la cookie debe ser HttpOnly");
+  assert.ok(/;\s*SameSite=Strict/i.test(cookie), "la cookie debe ser SameSite=Strict");
+  assert.ok(!/;\s*Secure\b/i.test(cookie), "sin Secure: es HTTP local en loopback");
+
+  // Solo la cookie autentica /api/status (sin cabecera ni query).
+  const byCookie = await fetch(baseUrl() + "/api/status", {
+    headers: { Cookie: "vault_token=" + ui.token },
+  });
+  assert.equal(byCookie.status, 200);
+
+  // Una cookie con otro valor no autentica.
+  const wrongCookie = await fetch(baseUrl() + "/api/status", {
+    headers: { Cookie: "vault_token=" + "0".repeat(64) },
+  });
+  assert.equal(wrongCookie.status, 401);
+});
+
+test("GET /api/status sin token ni cookie -> 401", async () => {
+  const bare = await fetch(baseUrl() + "/api/status");
+  assert.equal(bare.status, 401);
+  const body = (await bare.json()) as { error?: { code?: string; message?: string } };
+  assert.ok(body.error);
+  assert.equal(typeof body.error?.code, "string");
+});
+
+test("el HTML no usa storage propio ni lee el token de la URL", async () => {
+  const page = await fetch(baseUrl() + "/");
+  assert.equal(page.status, 200);
+  const html = await page.text();
+
+  assert.ok(!/\blocalStorage\b/.test(html), "el HTML no debe usar localStorage");
+  assert.ok(!/\bsessionStorage\b/.test(html), "el HTML no debe usar sessionStorage");
+  assert.ok(!/location\s*\.\s*(search|hash)/.test(html), "el HTML no debe leer la query/location");
+  assert.ok(!/URLSearchParams/.test(html), "el HTML no debe parsear la URL");
+  assert.ok(!/[?&]token=/.test(html), "el HTML no debe referenciar el token en la URL");
+  assert.ok(html.includes('credentials: "same-origin"'), "las llamadas deben ir con la cookie");
+
+  // Cabeceras nuevas de aislamiento cross-origin en la respuesta HTML.
+  assert.equal(page.headers.get("cross-origin-resource-policy"), "same-origin");
+  assert.equal(page.headers.get("cross-origin-opener-policy"), "same-origin");
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+    assert.equal(page.headers.get(name.toLowerCase()), value, "cabecera " + name);
+  }
+});
+
+test("bind explicito 127.0.0.1 tambien con puerto concreto (como --port)", async () => {
+  // Se reserva un puerto efimero y se reutiliza como puerto explicito.
+  const probe = http.createServer();
+  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", () => resolve()));
+  const probeAddress = probe.address();
+  assert.ok(probeAddress !== null && typeof probeAddress === "object");
+  const chosen = typeof probeAddress === "object" && probeAddress !== null ? probeAddress.port : 0;
+  await new Promise<void>((resolve) => probe.close(() => resolve()));
+
+  const server = await startUiServer({ dir: workDir, crypto: new FakeCrypto(), port: chosen });
+  try {
+    const address = server.server.address();
+    assert.ok(address !== null && typeof address === "object");
+    if (address !== null && typeof address === "object") {
+      assert.equal(address.address, "127.0.0.1", "el bind debe ser 127.0.0.1");
+      assert.equal(address.port, chosen);
+    }
+    assert.ok(server.url.startsWith("http://127.0.0.1:" + String(chosen) + "/"));
+  } finally {
+    await server.close();
+  }
 });

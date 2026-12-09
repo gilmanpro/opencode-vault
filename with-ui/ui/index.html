@@ -299,7 +299,6 @@
     custom: []
   };
 
-  var TOKEN = new URLSearchParams(window.location.search).get("token") || "";
 
   var banner = document.getElementById("banner");
   var bannerText = document.getElementById("bannerText");
@@ -357,13 +356,16 @@
   }
 
   async function api(path, options) {
-    if (!TOKEN) throw new Error("Token de sesión ausente en la URL.");
+    // La autenticación viaja en la cookie vault_token (HttpOnly + SameSite=Strict):
+    // la página nunca ve ni guarda el token. "credentials: same-origin" hace que
+    // el navegador adjunte la cookie solo a este origen local.
     var opts = options || {};
-    var headers = Object.assign({ "x-vault-token": TOKEN }, opts.headers || {});
+    var headers = Object.assign({}, opts.headers || {});
     var init = {
       method: opts.method || "GET",
       headers: headers,
-      cache: "no-store"
+      cache: "no-store",
+      credentials: "same-origin"
     };
     if (opts.body !== undefined) {
       headers["content-type"] = "application/json";
@@ -380,6 +382,9 @@
       var message = data && data.error && data.error.message
         ? data.error.message
         : "Error HTTP " + response.status;
+      if (response.status === 401) {
+        message = "Sesión no iniciada: abre la dirección completa que imprime el servidor al arrancar.";
+      }
       throw new Error(message);
     }
     return data;
@@ -792,11 +797,7 @@
     });
   });
 
-  if (!TOKEN) {
-    showBanner("Falta el token de sesión en la URL. Abre la dirección completa que imprime el servidor.", "error");
-  } else {
-    void Promise.all([loadStatus(), loadList()]);
-  }
+  void Promise.all([loadStatus(), loadList()]);
 })();
 </script>
 </body>
